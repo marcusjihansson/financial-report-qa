@@ -1,0 +1,107 @@
+# Learning when to retrieve
+
+Should a retrieval assistant stop, search again, or rerank its evidence? I fine-tuned a transformer to make that decision and rejected the candidate after testing it on unseen question families.
+
+**The best run was 94.26% accurate, but it found only two of nine cases that needed another search.** Always stopping already scored 92.62%. All three runs missed every retrieval case in the larger of the two question families that needed more evidence.
+
+## Reproduce the comparison
+
+From the project root with [uv](https://docs.astral.sh/uv/) and Python 3.11+:
+
+```sh
+uv sync --frozen
+uv run learned-retrieval-policy evaluate
+uv run learned-retrieval-policy evaluate --json
+uv run python -m unittest discover -s tests
+```
+
+The CLI computes metrics from [three aggregate confusion matrices](src/learned_retrieval_policy/historical-v6.json). It runs on CPU without model weights, a database or API keys. The original training data, per-example predictions and checkpoints are private. For runnable PyTorch code, [train a separate example](#train-a-separate-example).
+
+| Policy | Correct | Accuracy | Retrievals found | Unnecessary searches |
+|---|---:|---:|---:|---:|
+| Always stop | 113/122 | 92.62% | 0/9 | 0 |
+| Seed 20260925 | 114/122 | 93.44% | 2/9 | 1 |
+| Seed 20260926 | 112/122 | 91.80% | 1/9 | 2 |
+| Seed 20260927 | 115/122 | 94.26% | 2/9 | 0 |
+
+An unnecessary search means choosing `retrieve` when the reference action was `stop`. These are offline action labels, not observed costs or answer-quality measurements.
+
+### Reading one run
+
+For seed 20260926, the model stopped too soon seven times and chose to rerank once when it needed to search. That last error matters: collapsing all non-stop actions into one category would give the model credit for a search it never requested.
+
+| Reference ↓ / Prediction → | Stop | Retrieve | Rerank |
+|---|---:|---:|---:|
+| Stop | 111 | 2 | 0 |
+| Retrieve | 7 | 1 | 1 |
+| Rerank | 0 | 0 | 0 |
+
+No example required reranking, so its recall is undefined. The JSON report represents it as `null`.
+
+## Train a separate example
+
+This synthetic experiment lets you train, calibrate and reload a small Transformer on CPU. It requires no pretrained weights. The first run installs the optional PyTorch dependencies.
+
+```sh
+uv run --extra train learned-retrieval-policy train
+uv run --extra train learned-retrieval-policy predict .1 .1 .9 .95 .2 .3
+uv run --extra train python -m unittest discover -s tests
+```
+
+Each pair of numbers estimates how well a ranked document covers two facts. Here the second document scores highly on both, so the example model chooses `rerank`. The input is six scores in `[0,1]`, not document text.
+
+### Synthetic test results
+
+Default run: seed 42, 12 epochs per stage, 1,024 held-out examples. These numbers **cannot be compared with the historical v6 study**.
+
+| Model | Trainable parameters on target | Accuracy | Macro recall |
+|---|---:|---:|---:|
+| Always stop | 0 | 60.55% | 33.33% |
+| Multinomial logistic regression | 21 | 80.37% | 77.38% |
+| Frozen encoder, head only | 99 | 78.03% | 73.37% |
+| Rank-4 LoRA + head | 611 | 84.57% | 85.68% |
+
+The [generator](src/learned_retrieval_policy/dataset.py) samples latent fact coverage, then adds noise to create observable scores. In the source task, either fact is sufficient. In the target task, both must occur in the same document. Stop if the top document qualifies, rerank if only a lower document qualifies, otherwise retrieve. The model sees only the scores.
+
+The [training pipeline](src/learned_retrieval_policy/training.py) uses independent random streams for source training (2,048 examples), target training (1,024), calibration (512) and testing (1,024). It trains a [one-block Transformer](src/learned_retrieval_policy/model.py) from scratch on the source task, then compares head-only adaptation with low-rank updates to fused query/key/value weights. Both start from the same source model. Training uses capped inverse-frequency cross-entropy, AdamW and cosine decay.
+
+Temperature scaling minimises calibration-set negative log likelihood over 0.5–5.0 in steps of 0.1. On the default run the selected temperature of 1.1 slightly **worsened** test loss (0.4361 → 0.4365). It changes confidence without changing the predicted action.
+
+`runs/example/report.json` contains losses, class counts, confusion matrices and test metrics. `runs/example/policy.pt` contains merged weights and the fitted temperature. Use `train --seed 43 --output runs/seed43` and `predict --checkpoint runs/seed43/policy.pt ...` to keep another run separate. This is a single-seed demonstration on simulated data, not evidence of real-world gains.
+
+## Serve the policy
+
+After training, start the FastAPI server from the repository root:
+
+```sh
+uv run --extra train --extra serve uvicorn learned_retrieval_policy.api:create_app --factory
+```
+
+Open [interactive API docs](http://127.0.0.1:8000/docs) or use the Python client from another terminal:
+
+```sh
+uv run --extra train --extra serve python -m learned_retrieval_policy.client .1 .1 .9 .95 .2 .3
+```
+
+`GET /health` identifies the loaded checkpoint. `POST /v1/decide` accepts `{"documents":[[0.1,0.1],[0.9,0.95],[0.2,0.3]]}` and returns its action, probabilities and model ID. The server loads weights once per worker. Set `POLICY_CHECKPOINT` before startup to serve another synthetic checkpoint. The client itself needs only the `serve` extra; the commands keep both extras installed in a shared environment.
+
+## Run training on Modal
+
+The optional [Modal runner](modal_train.py) starts one CPU job per seed, persists outputs to the `learned-retrieval-policy-runs` volume and downloads them to `runs/modal/<run-id>/<seed>/`. Each job generates its own synthetic inputs. This small model uses one CPU thread; the original GPU study is a separate experiment.
+
+```sh
+uv run --extra cloud modal setup
+uv run --extra cloud modal run modal_train.py --seeds 42,43,44 --epochs 12
+```
+
+The second command uses your Modal account and may incur charges. Use the downloaded `policy.pt` with `predict --checkpoint` or the server. Each seed changes both the data and the training randomness, so the resulting spread measures whole-experiment variability.
+
+## Native scoring experiment
+
+[Benchmark C++17 via Cython against NumPy](docs/related-work.md#native-scoring-benchmark) for the six scores upstream of the model. The compiled kernel won on single queries but lost on larger batches on the development machine. It stays optional.
+
+## What I would change next
+
+Collect retrieval and rerank examples across more independent question families before adjusting decision thresholds. Freeze a new evaluation set and measure answer quality alongside search cost. The present results support rejecting this candidate; they do not establish that always stopping is optimal.
+
+[Training and historical audit](docs/study.md) · [Related ML and retrieval projects](docs/related-work.md)

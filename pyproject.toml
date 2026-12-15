@@ -1,0 +1,45 @@
+[project]
+name = "learned-retrieval-policy"
+version = "0.1.0"
+description = "Train a small retrieval policy and replay a historical deployment decision"
+readme = "README.md"
+authors = [
+    { name = "marcusjihansson", email = "115076179+marcusjihansson@users.noreply.github.com" }
+]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+learned-retrieval-policy = "learned_retrieval_policy:main"
+
+[project.optional-dependencies]
+train = [
+    "numpy>=1.26",
+    "torch>=2.6,<3",
+]
+cloud = [
+    "modal>=1,<2",
+]
+serve = [
+    "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
+    "pydantic>=2,<3",
+    "uvicorn>=0.32,<1",
+]
+native = [
+    "cython>=3.1,<4",
+    "numpy>=1.26",
+    "setuptools>=75",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
