@@ -5,6 +5,13 @@ import dspy
 from .verify import Claim
 
 
+class SingleCallJSON(dspy.JSONAdapter):
+    """Format and parse JSON without DSPy's automatic second completion on failure."""
+
+    def __call__(self, lm, lm_kwargs, signature, demos, inputs):
+        return dspy.Adapter.__call__(self, lm, lm_kwargs, signature, demos, inputs)
+
+
 class DecomposeQuery(dspy.Signature):
     """Identify two distinct evidence requirements, phrased as search questions.
     Never guess the answers. Preserve supplied requirements. Set fits=true when

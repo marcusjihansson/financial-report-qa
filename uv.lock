@@ -1313,6 +1313,11 @@ native = [
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "setuptools" },
 ]
+rerank = [
+    { name = "huggingface-hub" },
+    { name = "onnxruntime" },
+    { name = "tokenizers" },
+]
 retrieval = [
     { name = "fastembed" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1344,22 +1349,25 @@ requires-dist = [
     { name = "filelock", marker = "extra == 'train'", specifier = ">=3.15" },
     { name = "httpx", marker = "extra == 'app'", specifier = ">=0.28,<1" },
     { name = "httpx", marker = "extra == 'serve'", specifier = ">=0.28,<1" },
+    { name = "huggingface-hub", marker = "extra == 'rerank'", specifier = ">=0.26,<3" },
     { name = "jinja2", marker = "extra == 'app'", specifier = ">=3.1,<4" },
     { name = "modal", marker = "extra == 'cloud'", specifier = ">=1,<2" },
     { name = "numpy", marker = "extra == 'native'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'retrieval'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'train'", specifier = ">=1.26" },
+    { name = "onnxruntime", marker = "extra == 'rerank'", specifier = ">=1.20,<2" },
     { name = "pgvector", marker = "extra == 'retrieval'", specifier = ">=0.3,<1" },
     { name = "psycopg", extras = ["binary", "pool"], marker = "extra == 'retrieval'", specifier = ">=3.2,<4" },
     { name = "pydantic", marker = "extra == 'app'", specifier = ">=2,<3" },
     { name = "pydantic", marker = "extra == 'serve'", specifier = ">=2,<3" },
     { name = "python-multipart", marker = "extra == 'app'", specifier = ">=0.0.20" },
     { name = "setuptools", marker = "extra == 'native'", specifier = ">=75" },
+    { name = "tokenizers", marker = "extra == 'rerank'", specifier = ">=0.21,<1" },
     { name = "torch", marker = "extra == 'train'", specifier = ">=2.6,<3", index = "https://download.pytorch.org/whl/cpu" },
     { name = "uvicorn", marker = "extra == 'app'", specifier = ">=0.32,<1" },
     { name = "uvicorn", marker = "extra == 'serve'", specifier = ">=0.32,<1" },
 ]
-provides-extras = ["train", "cloud", "serve", "native", "retrieval", "app", "dspy"]
+provides-extras = ["train", "cloud", "serve", "native", "retrieval", "app", "dspy", "rerank"]
 
 [[package]]
 name = "litellm"

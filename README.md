@@ -135,6 +135,47 @@ curl -s http://127.0.0.1:8000/v1/retrieve-and-decide \
 
 Generation is opt-in. The provider receives the question, requirements and the three selected passage texts, regardless of the recommended action. The service checks each citation against that numbered context and its exact quote, then asks a separate verifier call whether each claim follows from the quote. Model judgments can be wrong. Check `generation.status` for `answered` or `abstained`; a planning failure sets the top-level status to `abstained`. `reasoning` records the program version, model, simulation flag, per-call timing, reported token usage and any failure reason. `DSPY_TIMEOUT_SECONDS` sets the provider request timeout (default 30 seconds).
 
+### Phase 4: execute a bounded answer request
+
+Use the **Answer** tab with the provider configured above, or call `POST /v1/answer`. The Python helper `learned_retrieval_policy.client.request_answer(client, question, **options)` takes an `httpx.Client` with the server's base URL.
+
+```sh
+curl -s http://127.0.0.1:8000/v1/answer \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"Which operator computes cosine distance in pgvector and which index supports it?",
+       "policy_id":"transformer","search_mode":"hybrid","reranker":"cross_encoder",
+       "budget":{"policy_calls":3,"lm_calls":5,"completion_tokens":4096,
+                 "timeout_seconds":45,"rerank_seconds":3}}'
+```
+
+`fact_a` and `fact_b` are optional overrides. The example shows the default budget. Each policy call sees the top three of up to ten unique chunks, using Platt mapping when fitted. `retrieve` reformulates around the weaker first-passage facet, promotes the highest new hit, and fills the remaining slots by reciprocal-rank fusion. `rerank` reorders the retained pool. Both actions require another policy call. The loop abstains on repeated queries or top threes, no new evidence, insufficient passages or exhausted budgets.
+
+Only `stop` permits generation, and **both claims must be supported by the final first passage**. This follows the synthetic training contract; complementary evidence split across passages is insufficient. Without a provider, manual facets still allow policy inspection, but requests needing generation or reformulation abstain. Check `termination_reason`, `steps`, `citations` and `usage` in the response.
+
+`controller.py`, `actions.py` and `deadline.py` bound the work. Provider calls share a completion-token cap; input tokens are reported separately. The deadline limits waiting for retrieval, inference and generation. Already running native or remote calls can finish after timeout. `store.py` writes the request and ordered steps together after the loop, without the question, passage text, quotes or answer. PostgreSQL applies `sql/answer_traces.sql` from the package on startup.
+
+### Phase 5: compare retrieval strategies
+
+`search/` implements exact BM25 over the demo corpus and reciprocal-rank fusion (constant 60). Hybrid search scans all chunks and retains ten after fusion. `reranking/` implements joint coverage and a lazy, revision-pinned ONNX MiniLM cross-encoder. Install the `rerank` extra alongside the other extras for the latter. An unavailable or slow encoder falls back to joint coverage and records the reason. The benchmark instead requires a working encoder when `--cross` is requested.
+
+```sh
+uv sync --locked --extra train --extra app --extra retrieval --extra rerank --extra dspy
+.venv/bin/python -m learned_retrieval_policy.search.benchmark --embedder fastembed --cross
+```
+
+Local CPU run on the same 24 questions and 36 passages with BGE-small-en-v1.5, ten retained candidates and loaded models. The reranking rows rerank every hybrid pool independently of policy decisions. Relevance means **any annotated facet support**, not sufficiency for an answer.
+
+| Strategy | Recall@1 | Recall@3 | Recall@10 | MRR@10 | Median ms | p95 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense | 75.0% | 95.8% | 95.8% | .854 | 4.8 | 6.0 |
+| Hybrid | 79.2% | 91.7% | 95.8% | .861 | 5.3 | 6.2 |
+| Hybrid + joint coverage | 70.8% | 91.7% | 95.8% | .809 | 15.6 | 16.9 |
+| Hybrid + MiniLM | 87.5% | 95.8% | 95.8% | .917 | 91.3 | 109.9 |
+
+Each hybrid run scored 864 chunks lexically. Joint coverage embedded 48 additional facets; MiniLM scored 240 query-passage pairs. The small sample and higher latency favor keeping dense retrieval and joint coverage as defaults. The benchmark prints its corpus/query digest, encoder revision and operation counts.
+
+Phase 4–5 verification: `LRP_TEST_DATABASE_URL=... .venv/bin/python -m unittest discover -s tests -q` passed 34 tests including the disposable PostgreSQL integration test. The tests cover action transitions, citation scope, budget exhaustion, fallback, rank ties and trace persistence.
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:

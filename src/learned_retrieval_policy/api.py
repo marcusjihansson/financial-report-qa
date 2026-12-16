@@ -18,6 +18,7 @@ from filelock import FileLock, Timeout
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from .calibration import CalibrationMode, ScoreCalibratorBundle
+from .controller import AnswerRequest, AnswerRun
 from .embeddings import Embedder, create_embedder
 from .evaluation import evaluate
 from .evidence import BackendChoice, benchmark_backends, native_available
@@ -27,6 +28,7 @@ from .policies.transformer import TransformerPolicy
 from .reasoning.generate import generate
 from .reasoning.planner import plan
 from .reasoning.provider import Abstain, Provider, Session, configured_provider
+from .reranking.cross_encoder import CrossEncoder
 from .retrieval import RetrievalPipeline, seed_benchmark_corpus
 from .store import DecisionLogEntry, VectorStore, create_store
 from .training import load_policy
@@ -191,6 +193,14 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.state.runtime = runtime
+    encoder = CrossEncoder()
+
+    @app.post("/v1/answer")
+    def answer(req: AnswerRequest) -> dict[str, Any]:
+        try:
+            return AnswerRun(req, pipeline, runtime.provider, encoder).run()
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/health")
     def health():

@@ -117,6 +117,24 @@ class ReasoningAPITests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual((await request())["reasoning"]["failure"], "provider_disabled")
                 runtime.provider = fake = FakeProvider()
+                answer = await client.post(
+                    "/v1/answer",
+                    json={
+                        "question": QUESTION,
+                        "policy_id": "always-stop",
+                        "search_mode": "hybrid",
+                    },
+                )
+                body = answer.raise_for_status().json()
+                self.assertEqual(body["status"], "answered")
+                self.assertEqual(body["steps"][0]["before"][0], first)
+                self.assertEqual(body["citations"][0]["document_id"], first)
+                self.assertEqual(body["initial_search"]["ranks"][0]["bm25"], 1)
+                self.assertEqual(len(body["usage"]["calls"]), 3)
+                rejected = await client.post(
+                    "/v1/answer", json={"question": QUESTION, "policy_id": "laya"}
+                )
+                self.assertEqual(rejected.status_code, 422)
                 result = await request()
                 self.assertEqual(result["generation"]["status"], "answered")
                 self.assertEqual(result["generation"]["citations"][0]["document_id"], first)

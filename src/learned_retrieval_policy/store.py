@@ -6,6 +6,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from importlib.resources import files
 from typing import Any, Protocol
 
 import numpy as np
@@ -89,6 +90,8 @@ class VectorStore(Protocol):
     def list_documents(self, limit: int = 100, offset: int = 0) -> list[StoredDocument]: ...
     def delete_document(self, doc_id: int) -> bool: ...
     def log_decision(self, entry: DecisionLogEntry) -> int: ...
+    def save_answer_trace(self, request_id: str, metadata: dict, steps: list[dict]) -> None: ...
+    def answer_trace(self, request_id: str) -> dict | None: ...
     def recent_decisions(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def decision_summary(self) -> dict[str, Any]: ...
     def save_experiment_run(self, run_key: str, kind: str, metrics: dict[str, Any]) -> None: ...
@@ -106,6 +109,7 @@ class InMemoryVectorStore:
         self._next_doc_id = 1
         self._docs: list[dict[str, Any]] = []
         self._decisions: list[dict[str, Any]] = []
+        self._answers: dict[str, dict] = {}
         self._experiments: dict[str, dict[str, Any]] = {}
 
     def init_schema(self) -> None:
@@ -199,6 +203,12 @@ class InMemoryVectorStore:
                 self._docs.pop(idx)
                 return True
         return False
+
+    def save_answer_trace(self, request_id: str, metadata: dict, steps: list[dict]) -> None:
+        self._answers[request_id] = json.loads(json.dumps({**metadata, "steps": steps}))
+
+    def answer_trace(self, request_id: str) -> dict | None:
+        return self._answers.get(request_id)
 
     def log_decision(self, entry: DecisionLogEntry) -> int:
         row_id = len(self._decisions) + 1
@@ -302,6 +312,7 @@ class PostgresVectorStore:
         with self._pool.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT pg_advisory_xact_lock(hashtext('lrp-schema'))")
+                cur.execute(files(__package__).joinpath("sql/answer_traces.sql").read_text())
                 cur.execute(
                     f"""
                     CREATE TABLE IF NOT EXISTS documents (
@@ -387,6 +398,28 @@ class PostgresVectorStore:
                     """
                 )
             conn.commit()
+
+    def save_answer_trace(self, request_id: str, metadata: dict, steps: list[dict]) -> None:
+        with self._pool.connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO answer_requests(request_id, metadata) VALUES (%s, %s)",
+                (request_id, json.dumps(metadata)),
+            )
+            cur.executemany(
+                "INSERT INTO answer_steps(request_id, step, metadata) VALUES (%s,%s,%s)",
+                [(request_id, i, json.dumps(s)) for i, s in enumerate(steps, 1)],
+            )
+
+    def answer_trace(self, request_id: str) -> dict | None:
+        with self._pool.connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT metadata FROM answer_requests WHERE request_id=%s", (request_id,))
+            row = cur.fetchone()
+            if not row:
+                return None
+            cur.execute(
+                "SELECT metadata FROM answer_steps WHERE request_id=%s ORDER BY step", (request_id,)
+            )
+            return {**row[0], "steps": [s[0] for s in cur.fetchall()]}
 
     def count_documents(self) -> int:
         with self._pool.connection() as conn, conn.cursor() as cur:

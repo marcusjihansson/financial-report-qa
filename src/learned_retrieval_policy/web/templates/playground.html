@@ -8,9 +8,30 @@
   {% endfor %}
 </select>
 <div class="tabs">
+  <button class="tab-btn secondary" id="tab-answer" onclick="switchMode('answer')">Answer</button>
   <button class="tab-btn active" id="tab-retrieval" onclick="switchMode('retrieval')">Real Document Retrieval</button>
   <button class="tab-btn secondary" id="tab-sandbox" onclick="switchMode('sandbox')">Direct Score Sandbox (6 Sliders)</button>
 </div>
+
+<section id="panel-answer" style="display:none">
+  <form class="card" id="answer-form">
+    <h2>Ask the corpus</h2>
+    <p class="muted">The selected policy can search again or rerank ten candidates. Only the final first passage may support an answer.</p>
+    {% if not reasoning %}<p class="alert">DSPy is disabled. Enter two requirements to inspect the policy steps. Generation and reformulation require a configured provider.</p>{% endif %}
+    <label for="answer-question">Question</label>
+    <input id="answer-question" type="text" required maxlength="1000" value="{{ presets[0].query }}" />
+    <div class="grid-2">
+      <div><label for="answer-a">Requirement A</label><input id="answer-a" type="text" maxlength="500" {% if not reasoning %}required value="{{ presets[0].fact_a }}"{% else %}placeholder="Plan automatically"{% endif %} /></div>
+      <div><label for="answer-b">Requirement B</label><input id="answer-b" type="text" maxlength="500" {% if not reasoning %}required value="{{ presets[0].fact_b }}"{% else %}placeholder="Plan automatically"{% endif %} /></div>
+      <div><label for="answer-search">Search</label><select id="answer-search"><option value="dense">Dense</option><option value="hybrid">Dense + BM25</option></select></div>
+      <div><label for="answer-rank">When the policy reranks</label><select id="answer-rank"><option value="heuristic">Joint coverage</option><option value="cross_encoder">MiniLM cross-encoder</option></select></div>
+    </div>
+    <label for="answer-limit">Maximum policy calls</label>
+    <select id="answer-limit"><option>3</option><option>2</option><option>1</option></select>
+    <button type="submit">Run policy</button>
+  </form>
+  <div id="answer-output" aria-live="polite"></div>
+</section>
 
 <section id="panel-retrieval">
   <div class="card">
@@ -92,12 +113,43 @@ policySelect.addEventListener("change", () => {
   if (document.getElementById("panel-sandbox").style.display !== "none") runSandbox();
 });
 function switchMode(mode) {
-  document.getElementById("panel-retrieval").style.display = mode === "retrieval" ? "block" : "none";
-  document.getElementById("panel-sandbox").style.display = mode === "sandbox" ? "block" : "none";
-  document.getElementById("tab-retrieval").className = mode === "retrieval" ? "tab-btn active" : "tab-btn secondary";
-  document.getElementById("tab-sandbox").className = mode === "sandbox" ? "tab-btn active" : "tab-btn secondary";
+  for (const name of ["answer", "retrieval", "sandbox"]) {
+    document.getElementById(`panel-${name}`).style.display = mode === name ? "block" : "none";
+    document.getElementById(`tab-${name}`).className = mode === name ? "tab-btn active" : "tab-btn secondary";
+  }
   if (mode === "sandbox") runSandbox();
 }
+
+document.getElementById("answer-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const btn = event.currentTarget.querySelector("button");
+  const output = document.getElementById("answer-output");
+  const value = id => document.getElementById(`answer-${id}`).value;
+  btn.disabled = true;
+  output.textContent = "Searching and checking evidence…";
+  try {
+    const res = await fetch("/v1/answer", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({question: value("question"), fact_a: value("a"), fact_b: value("b"),
+        policy_id: policySelect.value, search_mode: value("search"), reranker: value("rank"),
+        budget: {policy_calls: Number(value("limit"))}}),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the question and requirements.");
+    output.innerHTML = `<div class="card">
+      <h3>${data.usage.simulated ? "Simulated · " : ""}${data.answer ? "Answer" : "Abstained"}</h3>
+      <p>${LRP.esc(data.answer || data.termination_reason)}</p>
+      ${data.citations.map(c => `<blockquote>Passage #${c.document_id} · ${LRP.esc(c.quote)}</blockquote>`).join("")}
+      <h3>${LRP.esc(data.model_id)} · decision trace</h3>
+      <ol>${data.steps.map(s => `<li>${LRP.esc(s.recommended)} → ${LRP.esc(s.executed || "not executed")}
+        · top three: ${s.before.slice(0,3).join(", ")} → ${s.after.slice(0,3).join(", ")}
+        · ${s.duration_ms} ms ${LRP.esc(s.fallback || "")}</li>`).join("")}</ol>
+      <small>${data.duration_ms} ms · ${data.usage.calls.length} model calls · ${LRP.esc(data.request_id)}</small>
+    </div>`;
+  } catch (error) {
+    output.textContent = error.message;
+  } finally { btn.disabled = false; }
+});
 
 function loadPreset(p) {
   document.getElementById("q-input").value = p.query;
