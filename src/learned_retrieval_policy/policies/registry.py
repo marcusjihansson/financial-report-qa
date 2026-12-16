@@ -4,6 +4,7 @@ from typing import Literal
 from ..evaluation import ACTIONS
 from .base import DecisionContext, DecisionPolicy, PolicyDecision
 from .heuristic import AlwaysStop, JointCoverage
+from .laya_state import LIVE
 
 DEFAULT_POLICY = "transformer"
 
@@ -66,6 +67,7 @@ class PolicyRegistry:
                 "feature_schema": e.feature_schema,
                 "actions": e.actions,
                 "calibration_modes": e.calibration_modes,
+                **({"live_compatibility": LIVE} if e.policy_id == "laya" else {}),
             }
             for e in self.entries.values()
         ]

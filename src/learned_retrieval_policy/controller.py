@@ -12,6 +12,7 @@ from .actions import merge, rerank, search
 from .deadline import bounded
 from .evidence import score_evidence
 from .policies.base import DecisionContext
+from .policies.laya_state import LIVE
 from .policies.registry import DEFAULT_POLICY
 from .reasoning.generate import generate
 from .reasoning.planner import plan, reformulate
@@ -119,6 +120,7 @@ class AnswerRun:
             "calibration_status": self.calibration_status,
             "initial_search": self.initial_search,
             "usage": usage,
+            "laya": LIVE,
         }
         self.pipeline.store.save_answer_trace(request_id, metadata, self.steps)
         return {**metadata, **output, "steps": self.steps}
