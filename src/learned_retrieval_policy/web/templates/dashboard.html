@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Performance Dashboard · Learned Retrieval Policy{% endblock %}
+{% block content %}
+<div class="grid-3" id="telemetry-kpis" style="margin-bottom:1.25rem"></div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Synthetic Training Loss Curves</h3>
+    <div id="loss-chart"><p class="muted">Loading…</p></div>
+  </div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
+      <h3 style="margin:0">NumPy vs C++17/Cython Kernel Benchmark (384d)</h3>
+      <button class="secondary" id="bench-btn" onclick="runBench()">Run Live Benchmark</button>
+    </div>
+    <div id="bench-table"><p class="muted">Click "Run Live Benchmark" to measure median µs across batch sizes.</p></div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3>Historical v6 Study (122 Held-Out Examples)</h3>
+    <div id="hist-v6-table"></div>
+  </div>
+  <div class="card">
+    <h3>Recent Live Decisions</h3>
+    <div id="recent-decisions"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadDashboard() {
+  const [expRes, telRes] = await Promise.all([fetch("/v1/experiments"), fetch("/v1/telemetry")]);
+  const exp = await expRes.json();
+  const tel = await telRes.json();
+
+  const sum = tel.summary;
+  document.getElementById("telemetry-kpis").innerHTML = `
+    <div class="metric-box"><div class="label">Total Logged Decisions</div><div class="value">${sum.total_decisions}</div></div>
+    <div class="metric-box"><div class="label">Action Split (S / Ret / Rer)</div><div class="value">${sum.action_counts.stop} / ${sum.action_counts.retrieve} / ${sum.action_counts.rerank}</div></div>
+    <div class="metric-box"><div class="label">Avg Policy Inference</div><div class="value">${sum.avg_inference_ms != null ? sum.avg_inference_ms + " ms" : "—"}</div></div>`;
+
+  if (exp.local_runs && exp.local_runs.length) {
+    const run = exp.local_runs[0];
+    const series = {};
+    for (const [k, v] of Object.entries(run.training || {})) {
+      if (v.epoch_loss) series[k] = v.epoch_loss;
+    }
+    LRP.renderLineChart(document.getElementById("loss-chart"), series, `Epoch Loss (${run.path})`);
+  } else {
+    document.getElementById("loss-chart").innerHTML = `<p class="muted">No local runs/report.json found.</p>`;
+  }
+
+  const v6Rows = Object.entries(exp.historical_v6).map(([name, r]) => `
+    <tr>
+      <td>${LRP.esc(name)}</td>
+      <td class="num">${(r.accuracy * 100).toFixed(2)}%</td>
+      <td class="num">${r.retrieve_hits}/${r.retrieve_support}</td>
+      <td class="num">${r.unneeded_searches}</td>
+    </tr>`).join("");
+  document.getElementById("hist-v6-table").innerHTML = `
+    <table><thead><tr><th>Policy</th><th class="num">Accuracy</th><th class="num">Retrieve Hits</th><th class="num">Extra Searches</th></tr></thead><tbody>${v6Rows}</tbody></table>`;
+
+  if (tel.recent.length) {
+    const rRows = tel.recent.slice(0, 10).map((d) => `
+      <tr>
+        <td><span class="action-badge action-${d.action}" style="font-size:0.75rem;padding:0.15rem 0.5rem">${d.action}</span></td>
+        <td class="mono">${LRP.esc(d.model_id)}<br>${LRP.esc(d.backend)} / ${LRP.esc(d.requested_calibration_mode || d.calibration_mode)} → ${LRP.esc(d.calibration_mode)}</td>
+        <td class="muted">${LRP.esc((d.query || "Direct scores").slice(0, 48))}</td>
+        <td class="num">${d.inference_ms != null ? d.inference_ms + " ms" : "—"}</td>
+      </tr>`).join("");
+    document.getElementById("recent-decisions").innerHTML = `
+      <table><thead><tr><th>Action</th><th>Pipeline</th><th>Query</th><th class="num">Infer</th></tr></thead><tbody>${rRows}</tbody></table>`;
+  } else {
+    document.getElementById("recent-decisions").innerHTML = `<p class="muted">No decisions logged yet. Run a query in the Playground.</p>`;
+  }
+}
+
+async function runBench() {
+  const btn = document.getElementById("bench-btn");
+  btn.disabled = true;
+  btn.textContent = "Benchmarking…";
+  try {
+    const res = await fetch("/v1/benchmarks/scoring", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({dim: 384, batches: [1, 16, 64, 512]}),
+    });
+    const data = await res.json();
+    const rows = data.results.map((r) => `
+      <tr>
+        <td class="num">${r.batch}</td>
+        <td class="num">${r.numpy_us.toFixed(2)} µs</td>
+        <td class="num">${r.cpp_us != null ? r.cpp_us.toFixed(2) + " µs" : "n/a"}</td>
+        <td class="num">${r.speedup != null ? r.speedup.toFixed(2) + "×" : "—"}</td>
+        <td class="num">${r.max_abs_diff != null ? r.max_abs_diff.toExponential(1) : "—"}</td>
+      </tr>`).join("");
+    document.getElementById("bench-table").innerHTML = `
+      <table><thead><tr><th class="num">Batch</th><th class="num">NumPy</th><th class="num">C++ / Cython</th><th class="num">Ratio</th><th class="num">Max |Δ|</th></tr></thead><tbody>${rows}</tbody></table>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Run Live Benchmark";
+  }
+}
+
+loadDashboard();
+</script>
+{% endblock %}

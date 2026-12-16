@@ -1,7 +1,8 @@
-"""Replay historical results or train a separate CPU retrieval policy."""
+"""Replay historical results, train a CPU retrieval policy, or run score validation."""
 
 import argparse
 import json
+import os
 from importlib.resources import files
 from pathlib import Path
 
@@ -13,45 +14,133 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     replay = commands.add_parser("evaluate", help="replay historical counts")
     replay.add_argument("--json", action="store_true", help="emit machine-readable results")
+
     train = commands.add_parser("train", help="run the synthetic CPU experiment")
     train.add_argument("--output", type=Path, default=Path("runs/example"))
     train.add_argument("--seed", type=int, default=42)
     train.add_argument("--epochs", type=int, default=12)
+
     predict = commands.add_parser("predict", help="score three ranked documents")
     predict.add_argument("--checkpoint", type=Path, default=Path("runs/example/policy.pt"))
     predict.add_argument("scores", type=float, nargs=6, help="two match scores per document")
+
+    val = commands.add_parser(
+        "validate-scores", help="validate real retrieval scores against synthetic policy features"
+    )
+    val.add_argument(
+        "--checkpoint",
+        type=Path,
+        default=Path(os.getenv("POLICY_CHECKPOINT", "runs/example/policy.pt")),
+    )
+    val.add_argument("--output", type=Path)
+    val.add_argument("--embedder", choices=("fastembed", "hash"))
+
+    seed_cmd = commands.add_parser("seed-corpus", help="seed the two-fact benchmark corpus")
+    seed_cmd.add_argument("--embedder", choices=("fastembed", "hash"))
+
+    serve_cmd = commands.add_parser("serve", help="start the FastAPI web app and dashboard")
+    serve_cmd.add_argument("--host", default="127.0.0.1")
+    serve_cmd.add_argument("--port", type=int, default=8000)
+
     args = parser.parse_args()
-    if args.command != "evaluate":
-        try:
-            from .training import experiment, predict_scores
-        except ModuleNotFoundError as exc:
-            if exc.name != "torch":
-                raise
-            parser.error("Training and inference require uv run --extra train learned-retrieval-policy ...")
-        try:
-            if args.command == "train":
-                report = experiment(args.output, args.seed, args.epochs)
-                print("Synthetic test results (not historical v6)")
-                for name, result in report["results"].items():
-                    print(f"{name:16} accuracy {result['accuracy']:.2%}   "
-                          f"macro recall {result['macro_recall']:.2%}")
-                print(f"Saved policy.pt and report.json in {args.output}")
-            else:
-                print(json.dumps(predict_scores(args.checkpoint, args.scores), indent=2))
-        except (ValueError, OSError) as exc:
-            parser.error(str(exc))
-        return
-    artifact = files(__package__).joinpath("historical-v6.json")
-    results = evaluate(json.loads(artifact.read_text(encoding="utf-8")))
-    if args.json:
-        print(json.dumps(results, indent=2))
+
+    if args.command == "evaluate":
+        artifact = files(__package__).joinpath("historical-v6.json")
+        results = evaluate(json.loads(artifact.read_text(encoding="utf-8")))
+        if args.json:
+            print(json.dumps(results, indent=2))
+            return
+
+        print("Policy       Correct   Accuracy   vs stop    Retrieve hits   Extra searches*")
+        for name, row in results.items():
+            hits = f"{row['retrieve_hits']}/{row['retrieve_support']}"
+            print(
+                f"{name:<12} {row['correct']:>3}/{row['total']}   {row['accuracy']:>7.2%}"
+                f"   {row['gap_pp']:+5.2f} pp   {hits:>8}          {row['unneeded_searches']}"
+            )
+        print("* Predicted retrieve when the reference action was stop.")
         return
 
-    print("Policy       Correct   Accuracy   vs stop    Retrieve hits   Extra searches*")
-    for name, row in results.items():
-        hits = f"{row['retrieve_hits']}/{row['retrieve_support']}"
-        print(
-            f"{name:<12} {row['correct']:>3}/{row['total']}   {row['accuracy']:>7.2%}"
-            f"   {row['gap_pp']:+5.2f} pp   {hits:>8}          {row['unneeded_searches']}"
+    if args.command == "serve":
+        try:
+            import uvicorn
+        except ModuleNotFoundError:
+            parser.error("Serving requires: uv run --extra train --extra app ...")
+        uvicorn.run(
+            "learned_retrieval_policy.api:create_app",
+            host=args.host,
+            port=args.port,
+            factory=True,
         )
-    print("* Predicted retrieve when the reference action was stop.")
+        return
+
+    if args.command == "seed-corpus":
+        from .embeddings import create_embedder
+        from .retrieval import seed_benchmark_corpus
+        from .store import create_store
+
+        embedder = create_embedder(backend=args.embedder)
+        store = create_store(dim=embedder.dim, model_name=embedder.model_name)
+        try:
+            count = seed_benchmark_corpus(store, embedder)
+            print(f"Seeded {count} passages into {store.store_kind} ({embedder.model_name})")
+        finally:
+            store.close()
+        return
+
+    if args.command == "validate-scores":
+        from filelock import FileLock
+
+        from .embeddings import create_embedder
+        from .validation import run_score_validation
+
+        embedder = create_embedder(backend=args.embedder)
+        path = (
+            args.output / "calibrator.json"
+            if args.output
+            else Path(os.getenv("CALIBRATOR_PATH", "runs/calibration/calibrator.json"))
+        )
+        with FileLock(str(path) + ".lock", timeout=0):
+            report = run_score_validation(args.checkpoint, embedder, calibrator_path=path)
+        print(f"Fixed-passage validation ({report['embedding_model']}):")
+        shift = report["distribution_shift"]
+        print(
+            f"  Fact ROC-AUC: {shift['fact_presence_roc_auc']:.3f}  "
+            f"Real present: {shift['real_present_mean']:.3f}  "
+            f"Real absent: {shift['real_absent_mean']:.3f}"
+        )
+        for name, row in report["results"].items():
+            print(
+                f"  {name:14} accuracy {row['accuracy']:.2%}   "
+                f"macro recall {row['macro_recall']:.2%}"
+            )
+        live = report["live_retrieval"]
+        print(
+            f"Live search: {live['same_set']}/{live['queries']} exact top-3 sets; "
+            f"mean overlap {live['mean_overlap_at_3']:.2%}"
+        )
+        print(f"Saved {path} and adjacent validation report")
+        return
+
+    try:
+        from .training import experiment, predict_scores
+    except ModuleNotFoundError as exc:
+        if exc.name != "torch":
+            raise
+        parser.error(
+            "Training and inference require uv run --extra train learned-retrieval-policy ..."
+        )
+    try:
+        if args.command == "train":
+            report = experiment(args.output, args.seed, args.epochs)
+            print("Synthetic test results (not historical v6)")
+            for name, result in report["results"].items():
+                print(
+                    f"{name:16} accuracy {result['accuracy']:.2%}   "
+                    f"macro recall {result['macro_recall']:.2%}"
+                )
+            print(f"Saved policy.pt and report.json in {args.output}")
+        else:
+            print(json.dumps(predict_scores(args.checkpoint, args.scores), indent=2))
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))

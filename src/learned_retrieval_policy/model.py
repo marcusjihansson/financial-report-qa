@@ -31,6 +31,20 @@ class Policy(nn.Module):
         states = self.encoder(self.project(scores) + self.position)
         return self.head(states[:, 0])
 
+    def forward_with_attention(
+        self, scores: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Run the exact same forward pass while returning per-head self-attention weights."""
+        x = self.project(scores) + self.position
+        enc = self.encoder
+        attn_out, attn_weights = enc.self_attn(
+            x, x, x, need_weights=True, average_attn_weights=False
+        )
+        x = enc.norm1(x + enc.dropout1(attn_out))
+        ff = enc.linear2(enc.dropout(enc.activation(enc.linear1(x))))
+        states = enc.norm2(x + enc.dropout2(ff))
+        return self.head(states[:, 0]), attn_weights
+
     def adapt(self) -> None:
         self.requires_grad_(False)
         self.head.requires_grad_(True)

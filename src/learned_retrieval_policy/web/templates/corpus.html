@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Document Corpus · Learned Retrieval Policy{% endblock %}
+{% block content %}
+<div class="grid-2">
+  <div class="card">
+    <h2>Ingest New Document</h2>
+    <p class="muted">Long passages are automatically chunked (450 chars, 60-char overlap), embedded with <code>{{ embedding_model }}</code>, and indexed in <code>{{ store_kind }}</code>.</p>
+    <form id="doc-form">
+      <label for="doc-title">Title</label>
+      <input id="doc-title" type="text" placeholder="e.g. FlashAttention Memory Hierarchy" required />
+      <label for="doc-content">Content</label>
+      <textarea id="doc-content" placeholder="Paste passage text..." required></textarea>
+      <button type="submit">Embed &amp; Index Document</button>
+    </form>
+    <div id="doc-msg" style="margin-top:0.6rem"></div>
+  </div>
+  <div class="card">
+    <h2>Indexed Passages (<span id="doc-total">{{ doc_count }}</span>)</h2>
+    <div id="doc-list"><p class="muted">Loading corpus…</p></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadDocs() {
+  const res = await fetch("/v1/documents?limit=50");
+  const data = await res.json();
+  document.getElementById("doc-total").textContent = data.total;
+  document.getElementById("doc-list").innerHTML = data.documents.map((d) => `
+    <div class="doc-card">
+      <div class="doc-card-head">
+        <span class="doc-title">${LRP.esc(d.title)}</span>
+        <button class="danger" style="padding:0.25rem 0.6rem;font-size:0.78rem" onclick="delDoc(${d.id})">Delete</button>
+      </div>
+      <div class="muted">${LRP.esc(d.content)}</div>
+    </div>`).join("");
+}
+
+async function delDoc(id) {
+  await fetch(`/v1/documents/${id}`, {method: "DELETE"});
+  loadDocs();
+}
+
+document.getElementById("doc-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const res = await fetch("/v1/documents", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      title: document.getElementById("doc-title").value,
+      content: document.getElementById("doc-content").value,
+    }),
+  });
+  const data = await res.json();
+  document.getElementById("doc-msg").innerHTML = res.ok
+    ? `<span class="pill ok">Indexed ${data.chunks} chunk(s)</span>`
+    : `<div class="alert">${LRP.esc(data.detail || "Failed")}</div>`;
+  if (res.ok) {
+    document.getElementById("doc-title").value = "";
+    document.getElementById("doc-content").value = "";
+    loadDocs();
+  }
+});
+
+loadDocs();
+</script>
+{% endblock %}

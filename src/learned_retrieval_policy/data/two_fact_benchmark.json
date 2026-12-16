@@ -1,0 +1,468 @@
+{
+  "name": "two-fact-benchmark-v1",
+  "description": "Family-disjoint two-fact retrieval benchmark for validating real embedding similarity scores against the synthetic policy feature space.",
+  "splits": {
+    "calibration": ["pgvector", "lora", "fastapi", "cython", "docker", "calibration"],
+    "test": ["transformer", "hnsw", "modal", "dspy", "embeddings", "prometheus"]
+  },
+  "documents": [
+    {
+      "id": "pgv-1",
+      "family": "pgvector",
+      "title": "pgvector HNSW Indexing in PostgreSQL",
+      "content": "pgvector adds vector similarity search to PostgreSQL using the <=> cosine distance operator. Creating an HNSW index with vector_cosine_ops enables fast approximate nearest-neighbor queries without a training step."
+    },
+    {
+      "id": "pgv-2",
+      "family": "pgvector",
+      "title": "PostgreSQL Transactional ACID Guarantees",
+      "content": "PostgreSQL provides MVCC snapshots and write-ahead logging so concurrent readers never block writers. Storing embeddings alongside relational metadata keeps vector and structured filters transactionally consistent."
+    },
+    {
+      "id": "pgv-3",
+      "family": "pgvector",
+      "title": "psycopg v3 Connection Pooling",
+      "content": "The psycopg_pool package manages persistent PostgreSQL connections in Python web servers. Calling register_vector on each connection allows NumPy float32 arrays to bind directly to vector columns."
+    },
+    {
+      "id": "lora-1",
+      "family": "lora",
+      "title": "Low-Rank Adaptation (LoRA) for Attention Projections",
+      "content": "LoRA freezes pretrained transformer weights and injects trainable low-rank matrices A and B into fused QKV projections. After fine-tuning, the low-rank update B @ A merges directly into the base weight with zero inference latency overhead."
+    },
+    {
+      "id": "lora-2",
+      "family": "lora",
+      "title": "Head-Only Transfer Learning",
+      "content": "Freezing the encoder and training only the linear classification head updates very few parameters. However, head-only adaptation cannot reshape internal attention patterns when the target task requires combining two facts."
+    },
+    {
+      "id": "lora-3",
+      "family": "lora",
+      "title": "AdamW and Cosine Annealing Schedules",
+      "content": "AdamW decouples weight decay from gradient updates, stabilizing small-batch transformer fine-tuning. Pairing AdamW with cosine learning rate decay smoothly anneals step sizes to zero."
+    },
+    {
+      "id": "fapi-1",
+      "family": "fastapi",
+      "title": "FastAPI Lifespan and Pydantic Validation",
+      "content": "FastAPI uses Pydantic v2 models to strictly validate incoming JSON payloads and reject out-of-range scores with HTTP 422. The lifespan context manager loads model checkpoints once per worker at startup."
+    },
+    {
+      "id": "fapi-2",
+      "family": "fastapi",
+      "title": "Uvicorn ASGI Workers",
+      "content": "Uvicorn runs FastAPI applications on an asynchronous uvloop event loop. Using the --factory flag lets the server construct the app dynamically from environment variables like POLICY_CHECKPOINT."
+    },
+    {
+      "id": "fapi-3",
+      "family": "fastapi",
+      "title": "Reusable HTTPX Clients",
+      "content": "Sharing a single httpx.Client instance reuses TCP connections across repeated POST /v1/decide calls and enforces explicit request timeouts."
+    },
+    {
+      "id": "cyth-1",
+      "family": "cython",
+      "title": "C++17 Scoring Kernel via Cython",
+      "content": "A C++17 kernel wrapped in Cython accepts contiguous float32 memoryviews and releases the Python GIL with nogil. Accumulating dot products in double precision and clamping to [0, 1] beats NumPy on single-query latency."
+    },
+    {
+      "id": "cyth-2",
+      "family": "cython",
+      "title": "NumPy BLAS Matrix Multiplication",
+      "content": "For large batches of 64 to 4096 queries, NumPy delegates batched matrix multiplication to vectorized BLAS routines, outperforming scalar C++ loops."
+    },
+    {
+      "id": "cyth-3",
+      "family": "cython",
+      "title": "Optional Native Extensions in Python Packaging",
+      "content": "Keeping compiled C++ extensions optional avoids requiring a compiler on every user machine while allowing server deployments to opt into lower single-query latency."
+    },
+    {
+      "id": "dock-1",
+      "family": "docker",
+      "title": "Multi-Stage Docker Builds with uv",
+      "content": "A multi-stage Dockerfile compiles C++17 extensions in a builder stage with g++ and uv, then copies only the slim runtime environment into the final image to minimize container size."
+    },
+    {
+      "id": "dock-2",
+      "family": "docker",
+      "title": "Docker Compose Service Healthchecks",
+      "content": "Docker Compose uses pg_isready healthchecks with depends_on condition service_healthy so the FastAPI container waits until PostgreSQL is accepting connections before initializing tables."
+    },
+    {
+      "id": "dock-3",
+      "family": "docker",
+      "title": "Named Volumes for Persistent State",
+      "content": "Mounting a named volume at /var/lib/postgresql/data preserves indexed pgvector embeddings and decision logs across container restarts."
+    },
+    {
+      "id": "cal-1",
+      "family": "calibration",
+      "title": "Temperature Scaling and Negative Log Likelihood",
+      "content": "Temperature scaling divides model logits by a single positive scalar T fitted on a held-out calibration split to minimize negative log likelihood. Because T is positive, it adjusts confidence without changing the argmax action."
+    },
+    {
+      "id": "cal-2",
+      "family": "calibration",
+      "title": "Expected Calibration Error (ECE)",
+      "content": "Top-label Expected Calibration Error partitions predictions into equal-width confidence bins and weights the absolute gap between mean confidence and empirical accuracy."
+    },
+    {
+      "id": "cal-3",
+      "family": "calibration",
+      "title": "Score Distribution Shift in Retrieval Policies",
+      "content": "Raw cosine similarity scores from dense encoders occupy a compressed band compared to synthetic training features. Platt scaling or isotonic regression maps raw similarities into calibrated fact-presence probabilities."
+    },
+    {
+      "id": "trf-1",
+      "family": "transformer",
+      "title": "Single-Block Transformer Encoder for Ranked Evidence",
+      "content": "A single-block transformer encoder projects each ranked document's two fact scores into a 32-dimensional space, adds learned positional embeddings, and applies 4-head self-attention across the three documents."
+    },
+    {
+      "id": "trf-2",
+      "family": "transformer",
+      "title": "Decision Token Attention Rollout",
+      "content": "Because the classification head reads only the rank-1 output state, row zero of the 3x3 self-attention matrix directly reveals how much the policy attends to rank-1, rank-2, and rank-3 evidence."
+    },
+    {
+      "id": "trf-3",
+      "family": "transformer",
+      "title": "Inverse-Frequency Class Weighting",
+      "content": "Capped inverse-frequency cross-entropy weights prevent the policy from collapsing to the majority stop action when retrieve and rerank examples are rare."
+    },
+    {
+      "id": "hnsw-1",
+      "family": "hnsw",
+      "title": "Hierarchical Navigable Small World Graphs",
+      "content": "HNSW builds a multi-layer proximity graph where upper layers perform coarse long-range hops and the base layer refines nearest neighbors with logarithmic search complexity."
+    },
+    {
+      "id": "hnsw-2",
+      "family": "hnsw",
+      "title": "Cosine Similarity on Unit Vectors",
+      "content": "When document and query embeddings are L2-normalized to unit length, cosine similarity equals the inner product and pgvector cosine distance is simply 1 minus the dot product."
+    },
+    {
+      "id": "hnsw-3",
+      "family": "hnsw",
+      "title": "Recall vs Latency Tradeoffs in ANN Search",
+      "content": "Increasing ef_search at query time inspects more graph candidates, improving top-k recall at the expense of slightly higher retrieval latency."
+    },
+    {
+      "id": "mod-1",
+      "family": "modal",
+      "title": "Serverless Multi-Seed Training on Modal",
+      "content": "Modal runs independent CPU training seeds in parallel via starmap and persists policy checkpoints and JSON reports to a named Modal Volume."
+    },
+    {
+      "id": "mod-2",
+      "family": "modal",
+      "title": "Reproducible Experiment Artifacts",
+      "content": "Storing each seed in its own run directory with SHA-256 checkpoint fingerprints lets serving workers verify exactly which weights produced a decision."
+    },
+    {
+      "id": "mod-3",
+      "family": "modal",
+      "title": "Container Image Caching",
+      "content": "Pinning numpy and CPU PyTorch wheels in modal.Image.debian_slim caches the container layers so repeated experiment sweeps start in seconds."
+    },
+    {
+      "id": "dspy-1",
+      "family": "dspy",
+      "title": "DSPy Signatures and Modular Pipelines",
+      "content": "DSPy separates declarative input-output Signatures from prompt templates, allowing multi-hop retrieval pipelines to decompose questions into two fact queries and synthesize grounded answers."
+    },
+    {
+      "id": "dspy-2",
+      "family": "dspy",
+      "title": "Provider-Agnostic LLMs via LiteLLM",
+      "content": "DSPy delegates model calls through LiteLLM, enabling seamless switching between OpenAI, Gemini, Anthropic, and local Ollama models using a single environment variable."
+    },
+    {
+      "id": "dspy-3",
+      "family": "dspy",
+      "title": "Adaptive Query Refinement on Retrieve",
+      "content": "When the retrieval policy outputs retrieve, identifying the weaker fact facet and rewriting the search query targets the missing evidence on the next round."
+    },
+    {
+      "id": "emb-1",
+      "family": "embeddings",
+      "title": "FastEmbed Local ONNX Inference",
+      "content": "FastEmbed runs BAAI/bge-small-en-v1.5 locally on CPU via ONNX Runtime, producing 384-dimensional unit-normalized float32 embeddings without external API keys."
+    },
+    {
+      "id": "emb-2",
+      "family": "embeddings",
+      "title": "Asymmetric Query and Passage Encoding",
+      "content": "BGE models distinguish short search queries from longer document passages by prepending a retrieval instruction to queries during encoding."
+    },
+    {
+      "id": "emb-3",
+      "family": "embeddings",
+      "title": "Overlapping Passage Chunking",
+      "content": "Splitting long documents into 450-character overlapping chunks preserves context across sentence boundaries so multi-fact spans are not severed."
+    },
+    {
+      "id": "prom-1",
+      "family": "prometheus",
+      "title": "Latency Percentiles and Decision Telemetry",
+      "content": "Logging embedding, retrieval, kernel scoring, and policy inference durations per request enables p50 and p95 latency tracking alongside action distribution monitoring."
+    },
+    {
+      "id": "prom-2",
+      "family": "prometheus",
+      "title": "Confusion Matrix Monitoring",
+      "content": "Tracking retrieve recall separately from overall accuracy exposes majority-class collapse where an always-stop policy achieves high accuracy while missing every retrieval case."
+    },
+    {
+      "id": "prom-3",
+      "family": "prometheus",
+      "title": "Counterfactual Sensitivity Diagnostics",
+      "content": "Perturbing each of the six input match scores reveals which document and fact drove the policy decision and how close the state is to flipping actions."
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-pgv-stop",
+      "family": "pgvector",
+      "question": "How does pgvector perform fast cosine similarity search in PostgreSQL?",
+      "fact_a": "pgvector cosine distance operator <=>",
+      "fact_b": "HNSW index with vector_cosine_ops",
+      "doc_ids": ["pgv-1", "pgv-2", "pgv-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-pgv-rerank",
+      "family": "pgvector",
+      "question": "How does psycopg_pool bind NumPy arrays to pgvector columns?",
+      "fact_a": "psycopg_pool manages persistent PostgreSQL connections",
+      "fact_b": "register_vector binds NumPy float32 arrays to vector columns",
+      "doc_ids": ["pgv-2", "pgv-3", "pgv-1"],
+      "present": [[0, 0], [1, 1], [0, 0]],
+      "action": "rerank"
+    },
+    {
+      "id": "q-lora-stop",
+      "family": "lora",
+      "question": "How does LoRA update attention weights without adding inference latency?",
+      "fact_a": "LoRA injects low-rank matrices into fused QKV projections",
+      "fact_b": "merging B @ A into base weights adds zero inference latency",
+      "doc_ids": ["lora-1", "lora-2", "lora-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-lora-retrieve",
+      "family": "lora",
+      "question": "How does LoRA combine with cosine decay and FlashAttention?",
+      "fact_a": "AdamW with cosine learning rate decay",
+      "fact_b": "FlashAttention memory-efficient fused CUDA kernel",
+      "doc_ids": ["lora-3", "lora-1", "lora-2"],
+      "present": [[1, 0], [0, 0], [0, 0]],
+      "action": "retrieve"
+    },
+    {
+      "id": "q-fapi-rerank",
+      "family": "fastapi",
+      "question": "How does FastAPI validate scores and load checkpoints once per worker?",
+      "fact_a": "Pydantic v2 rejects out-of-range scores with HTTP 422",
+      "fact_b": "lifespan context manager loads checkpoints once per worker",
+      "doc_ids": ["fapi-2", "fapi-1", "fapi-3"],
+      "present": [[0, 0], [1, 1], [0, 0]],
+      "action": "rerank"
+    },
+    {
+      "id": "q-fapi-retrieve",
+      "family": "fastapi",
+      "question": "How does FastAPI configure GraphQL subscriptions and JWT rotation?",
+      "fact_a": "Uvicorn runs FastAPI on uvloop with --factory",
+      "fact_b": "JWT key rotation with JWKS endpoint caching",
+      "doc_ids": ["fapi-2", "fapi-3", "fapi-1"],
+      "present": [[1, 0], [0, 0], [0, 0]],
+      "action": "retrieve"
+    },
+    {
+      "id": "q-cyth-stop",
+      "family": "cython",
+      "question": "How does the C++17 Cython kernel achieve low single-query latency?",
+      "fact_a": "Cython releases the GIL with nogil on float32 memoryviews",
+      "fact_b": "double precision dot products clamped to [0, 1]",
+      "doc_ids": ["cyth-1", "cyth-2", "cyth-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-cyth-retrieve",
+      "family": "cython",
+      "question": "Does the C++ kernel use AVX-512 intrinsics for large batches?",
+      "fact_a": "NumPy delegates large batches to vectorized BLAS routines",
+      "fact_b": "AVX-512 SIMD intrinsics for 16-wide float registers",
+      "doc_ids": ["cyth-2", "cyth-1", "cyth-3"],
+      "present": [[1, 0], [0, 0], [0, 0]],
+      "action": "retrieve"
+    },
+    {
+      "id": "q-dock-rerank",
+      "family": "docker",
+      "question": "How does Docker Compose ensure PostgreSQL is ready before FastAPI starts?",
+      "fact_a": "pg_isready healthcheck on PostgreSQL container",
+      "fact_b": "depends_on condition service_healthy",
+      "doc_ids": ["dock-1", "dock-3", "dock-2"],
+      "present": [[0, 0], [0, 0], [1, 1]],
+      "action": "rerank"
+    },
+    {
+      "id": "q-dock-stop",
+      "family": "docker",
+      "question": "How does the Dockerfile compile C++17 extensions while keeping the image slim?",
+      "fact_a": "multi-stage Dockerfile builder stage with g++ and uv",
+      "fact_b": "copying only the slim runtime environment into the final image",
+      "doc_ids": ["dock-1", "dock-2", "dock-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-cal-stop",
+      "family": "calibration",
+      "question": "How does temperature scaling calibrate confidence without changing predictions?",
+      "fact_a": "dividing logits by scalar T fitted to minimize NLL",
+      "fact_b": "positive T adjusts confidence without changing argmax action",
+      "doc_ids": ["cal-1", "cal-2", "cal-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-cal-retrieve",
+      "family": "calibration",
+      "question": "How do Platt scaling and conformal prediction bound miscoverage?",
+      "fact_a": "Platt scaling or isotonic regression maps raw cosine similarities",
+      "fact_b": "split conformal prediction guarantees finite-sample coverage",
+      "doc_ids": ["cal-3", "cal-1", "cal-2"],
+      "present": [[1, 0], [0, 0], [0, 0]],
+      "action": "retrieve"
+    },
+    {
+      "id": "q-trf-stop",
+      "family": "transformer",
+      "question": "How does the policy transformer encode ranked document scores?",
+      "fact_a": "projects two fact scores into 32-dimensional space with positional embeddings",
+      "fact_b": "applies 4-head self-attention across three documents",
+      "doc_ids": ["trf-1", "trf-2", "trf-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-trf-rerank",
+      "family": "transformer",
+      "question": "Which row of the attention matrix explains the policy's decision?",
+      "fact_a": "classification head reads only the rank-1 output state",
+      "fact_b": "row zero of the 3x3 attention matrix shows attention to ranks 1, 2, and 3",
+      "doc_ids": ["trf-3", "trf-2", "trf-1"],
+      "present": [[0, 0], [1, 1], [0, 0]],
+      "action": "rerank"
+    },
+    {
+      "id": "q-hnsw-rerank",
+      "family": "hnsw",
+      "question": "How does pgvector cosine distance relate to dot products on unit vectors?",
+      "fact_a": "L2-normalized unit vectors make cosine similarity equal inner product",
+      "fact_b": "pgvector cosine distance equals 1 minus the dot product",
+      "doc_ids": ["hnsw-1", "hnsw-2", "hnsw-3"],
+      "present": [[0, 0], [1, 1], [0, 0]],
+      "action": "rerank"
+    },
+    {
+      "id": "q-hnsw-retrieve",
+      "family": "hnsw",
+      "question": "How does HNSW combine with Product Quantization for billion-scale disks?",
+      "fact_a": "HNSW multi-layer proximity graph with logarithmic search",
+      "fact_b": "DiskANN Vamana graph with product quantization on NVMe SSDs",
+      "doc_ids": ["hnsw-1", "hnsw-3", "hnsw-2"],
+      "present": [[1, 0], [0, 0], [0, 0]],
+      "action": "retrieve"
+    },
+    {
+      "id": "q-mod-stop",
+      "family": "modal",
+      "question": "How does Modal run multi-seed training and persist checkpoints?",
+      "fact_a": "Modal runs independent CPU seeds in parallel via starmap",
+      "fact_b": "persists policy checkpoints and reports to a named Modal Volume",
+      "doc_ids": ["mod-1", "mod-2", "mod-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-mod-retrieve",
+      "family": "modal",
+      "question": "How does Modal autoscale A100 GPU pods with Kubernetes HPA?",
+      "fact_a": "pinning numpy and PyTorch wheels caches Modal container layers",
+      "fact_b": "Kubernetes Horizontal Pod Autoscaler custom GPU metrics",
+      "doc_ids": ["mod-3", "mod-1", "mod-2"],
+      "present": [[1, 0], [0, 0], [0, 0]],
+      "action": "retrieve"
+    },
+    {
+      "id": "q-dspy-rerank",
+      "family": "dspy",
+      "question": "How does DSPy switch between OpenAI, Gemini, and Ollama models?",
+      "fact_a": "DSPy delegates model calls through LiteLLM",
+      "fact_b": "switching providers with a single environment variable",
+      "doc_ids": ["dspy-1", "dspy-3", "dspy-2"],
+      "present": [[0, 0], [0, 0], [1, 1]],
+      "action": "rerank"
+    },
+    {
+      "id": "q-dspy-stop",
+      "family": "dspy",
+      "question": "How do DSPy Signatures support multi-hop retrieval pipelines?",
+      "fact_a": "DSPy separates declarative input-output Signatures from prompt templates",
+      "fact_b": "decomposes questions into two fact queries and synthesizes grounded answers",
+      "doc_ids": ["dspy-1", "dspy-2", "dspy-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-emb-stop",
+      "family": "embeddings",
+      "question": "How does FastEmbed generate local 384-dimensional embeddings without API keys?",
+      "fact_a": "FastEmbed runs BAAI/bge-small-en-v1.5 locally on CPU via ONNX Runtime",
+      "fact_b": "produces 384-dimensional unit-normalized float32 embeddings",
+      "doc_ids": ["emb-1", "emb-2", "emb-3"],
+      "present": [[1, 1], [0, 0], [0, 0]],
+      "action": "stop"
+    },
+    {
+      "id": "q-emb-retrieve",
+      "family": "embeddings",
+      "question": "How does Matryoshka representation learning truncate 1536d OpenAI vectors?",
+      "fact_a": "overlapping 450-character chunks preserve context across sentence boundaries",
+      "fact_b": "Matryoshka representation learning nested dimension truncation",
+      "doc_ids": ["emb-3", "emb-1", "emb-2"],
+      "present": [[1, 0], [0, 0], [0, 0]],
+      "action": "retrieve"
+    },
+    {
+      "id": "q-prom-rerank",
+      "family": "prometheus",
+      "question": "Why should retrieve recall be monitored separately from overall accuracy?",
+      "fact_a": "tracking retrieve recall separately from overall accuracy",
+      "fact_b": "exposes majority-class collapse of an always-stop policy",
+      "doc_ids": ["prom-1", "prom-2", "prom-3"],
+      "present": [[0, 0], [1, 1], [0, 0]],
+      "action": "rerank"
+    },
+    {
+      "id": "q-prom-retrieve",
+      "family": "prometheus",
+      "question": "How does OpenTelemetry export distributed traces to Jaeger over gRPC?",
+      "fact_a": "logging embedding, retrieval, scoring, and inference latencies for p50/p95",
+      "fact_b": "OpenTelemetry OTLP gRPC exporter to Jaeger collector",
+      "doc_ids": ["prom-1", "prom-3", "prom-2"],
+      "present": [[1, 0], [0, 0], [0, 0]],
+      "action": "retrieve"
+    }
+  ]
+}

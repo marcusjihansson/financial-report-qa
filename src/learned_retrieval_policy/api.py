@@ -1,22 +1,44 @@
-"""Local inference service. One loaded checkpoint per worker."""
+"""FastAPI inference, retrieval, validation, telemetry, and web UI service."""
 
+from __future__ import annotations
+
+import json
 import os
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from hashlib import sha256
+from importlib.resources import files
+from importlib.util import find_spec
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any
 
-from fastapi import FastAPI
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import FastAPI, HTTPException
+from filelock import FileLock, Timeout
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from .training import decide, load_policy
+from .calibration import CalibrationMode, ScoreCalibratorBundle
+from .embeddings import Embedder, create_embedder
+from .evaluation import evaluate
+from .evidence import BackendChoice, benchmark_backends, native_available
+from .policies.base import Action, DecisionContext, PolicyDecision
+from .policies.registry import DEFAULT_POLICY, build_registry
+from .policies.transformer import TransformerPolicy
+from .reasoning.generate import generate
+from .reasoning.planner import plan
+from .reasoning.provider import Abstain, Provider, Session, configured_provider
+from .retrieval import RetrievalPipeline, seed_benchmark_corpus
+from .store import DecisionLogEntry, VectorStore, create_store
+from .training import load_policy
+from .validation import identity, load_benchmark, report_path, run_score_validation
 
 Score = Annotated[float, Field(strict=True, ge=0, le=1, allow_inf_nan=False)]
 Hit = tuple[Score, Score]
-Action = Literal["stop", "retrieve", "rerank"]
 
 
 class Evidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    policy_id: str = DEFAULT_POLICY
     documents: tuple[Hit, Hit, Hit] = Field(
         description="Three ranked documents, each with match scores for two facts.",
         examples=[[[0.1, 0.1], [0.9, 0.95], [0.2, 0.3]]],
@@ -26,22 +48,348 @@ class Evidence(BaseModel):
 class Decision(BaseModel):
     model_id: str
     action: Action
-    probabilities: dict[Action, Score]
+    probabilities: dict[Action, Score] | None
+
+
+class RetrieveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str = Field(
+        min_length=1, max_length=1000, validation_alias=AliasChoices("query", "question")
+    )
+    fact_a: str | None = Field(default=None, max_length=500)
+    fact_b: str | None = Field(default=None, max_length=500)
+    generate_answer: bool = False
+    backend: BackendChoice = "auto"
+    policy_id: str = DEFAULT_POLICY
+    explain: bool = True
+    calibration_mode: CalibrationMode = "platt"
+    top_k: int = Field(default=3, ge=3, le=10)
+
+
+class DocumentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=20000)
+    source: str = Field(default="manual", max_length=64)
+
+
+class BenchmarkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dim: int = Field(default=384, ge=16, le=2048)
+    batches: list[int] = Field(default_factory=lambda: [1, 16, 64, 512])
+
+
+@dataclass
+class AppRuntime:
+    checkpoint: Path
+    model_id: str
+    store: VectorStore
+    embedder: Embedder
+    calibrator_path: Path
+    pipeline: RetrievalPipeline
+    provider: Provider | None
+    validation_report: dict[str, Any] | None = None
+
+
+def _load_or_init_calibrator(
+    cal_path: Path, checkpoint: Path, embedder: Embedder
+) -> tuple[ScoreCalibratorBundle | None, str, dict[str, Any] | None]:
+    if not cal_path.is_file():
+        return None, "unfitted", None
+    calibrator = ScoreCalibratorBundle.load(cal_path)
+    if calibrator.embedding_model != embedder.model_name or calibrator.identity != identity(
+        embedder, load_benchmark()
+    ):
+        return None, "incompatible", None
+    path = report_path(cal_path)
+    report = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    if report and (
+        report.get("checkpoint_sha256") != sha256(checkpoint.read_bytes()).hexdigest()
+        or report.get("calibrator") != calibrator.to_dict()
+    ):
+        report = None
+    return calibrator, "fitted", report
+
+
+def _collect_experiments(store: VectorStore) -> dict[str, Any]:
+    historical_raw = json.loads(
+        files(__package__).joinpath("historical-v6.json").read_text(encoding="utf-8")
+    )
+    historical = evaluate(historical_raw)
+
+    local_runs: list[dict[str, Any]] = []
+    runs_dir = Path(os.getenv("RUNS_DIR", "runs"))
+    if runs_dir.is_dir():
+        for report_file in sorted(runs_dir.rglob("report.json")):
+            try:
+                data = json.loads(report_file.read_text(encoding="utf-8"))
+                local_runs.append(
+                    {
+                        "path": str(report_file.parent),
+                        "seed": data.get("seed"),
+                        "epochs": data.get("epochs"),
+                        "temperature": data.get("temperature"),
+                        "training": data.get("training"),
+                        "matrices": data.get("matrices"),
+                        "results": data.get("results"),
+                    }
+                )
+            except (OSError, json.JSONDecodeError):
+                continue
+
+    return {
+        "historical_v6": historical,
+        "local_runs": local_runs,
+        "logged_runs": store.list_experiment_runs(),
+    }
 
 
 def create_app() -> FastAPI:
     checkpoint = Path(os.getenv("POLICY_CHECKPOINT", "runs/example/policy.pt"))
     policy, temperature = load_policy(checkpoint)
-    model_id = "synthetic-v1:" + sha256(checkpoint.read_bytes()).hexdigest()[:16]
-    app = FastAPI(title="Retrieval policy · synthetic evidence", version="1.0")
+    checkpoint_digest = sha256(checkpoint.read_bytes()).hexdigest()
+    model_id = "synthetic-v1:" + checkpoint_digest[:16]
+
+    embedder = create_embedder()
+    cal_path = Path(os.getenv("CALIBRATOR_PATH", "runs/calibration/calibrator.json"))
+    calibrator, status, validation_report = _load_or_init_calibrator(cal_path, checkpoint, embedder)
+    store = create_store(dim=embedder.dim, model_name=embedder.model_name)
+    registry = build_registry(TransformerPolicy(policy, temperature, model_id), checkpoint_digest)
+    pipeline = RetrievalPipeline(
+        registry=registry,
+        store=store,
+        embedder=embedder,
+        calibrator=calibrator,
+        calibration_status=status,
+    )
+    runtime = AppRuntime(
+        checkpoint=checkpoint,
+        model_id=model_id,
+        store=store,
+        embedder=embedder,
+        calibrator_path=cal_path,
+        pipeline=pipeline,
+        provider=configured_provider(),
+        validation_report=validation_report,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            if (
+                os.getenv("SEED_CORPUS_ON_START", "1") == "1"
+                and runtime.store.count_documents() == 0
+            ):
+                seed_benchmark_corpus(runtime.store, runtime.embedder)
+            yield
+        finally:
+            runtime.store.close()
+
+    app = FastAPI(
+        title="Learned Retrieval Policy · Adaptive Retrieval Service",
+        version="2.0",
+        lifespan=lifespan,
+    )
+    app.state.runtime = runtime
 
     @app.get("/health")
     def health():
-        return {"status": "ready", "model_id": model_id}
+        return {
+            "status": "ready",
+            "model_id": runtime.model_id,
+            "store": runtime.store.store_kind,
+            "documents": runtime.store.count_documents(),
+            "embedding_model": runtime.embedder.model_name,
+            "embedding_dim": runtime.embedder.dim,
+            "calibration_status": runtime.pipeline.calibration[1],
+            "native_available": native_available(),
+            "reasoning_configured": runtime.provider is not None,
+        }
+
+    @app.get("/v1/policies")
+    def list_policies() -> dict[str, Any]:
+        return {
+            "default": DEFAULT_POLICY,
+            "calibration_status": pipeline.calibration[1],
+            "policies": registry.describe(),
+        }
+
+    def manual_decision(evidence: Evidence, *, explain: bool) -> PolicyDecision:
+        state = DecisionContext(raw_scores=evidence.documents, policy_scores=evidence.documents)
+        try:
+            return registry.decide(evidence.policy_id, state, explain=explain)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.post("/v1/decide")
     def predict(evidence: Evidence) -> Decision:
-        scores = [value for pair in evidence.documents for value in pair]
-        return Decision(model_id=model_id, **decide(policy, temperature, scores))
+        result = manual_decision(evidence, explain=False)
+        return Decision(
+            model_id=result.model_id, action=result.action, probabilities=result.probabilities
+        )
+
+    @app.post("/v1/decide/explain")
+    def predict_explain(evidence: Evidence) -> dict[str, Any]:
+        matrix = [[float(pair[0]), float(pair[1])] for pair in evidence.documents]
+        t0 = time.perf_counter_ns()
+        result = manual_decision(evidence, explain=True)
+        inf_ms = (time.perf_counter_ns() - t0) / 1e6
+        runtime.store.log_decision(
+            DecisionLogEntry(
+                mode="manual_scores",
+                backend="direct",
+                calibration_mode="raw",
+                raw_scores=matrix,
+                policy_scores=matrix,
+                action=result.action,
+                probabilities=result.probabilities,
+                model_id=result.model_id,
+                inference_ms=round(inf_ms, 3),
+            )
+        )
+        return {
+            "policy_id": evidence.policy_id,
+            "model_id": result.model_id,
+            "inference_ms": round(inf_ms, 3),
+            "action": result.action,
+            "probabilities": result.probabilities,
+            "explanation": result.explanation,
+        }
+
+    @app.post("/v1/retrieve-and-decide")
+    def retrieve_and_decide(req: RetrieveRequest) -> dict[str, Any]:
+        session = Session(runtime.provider)
+        try:
+            registry.active(req.policy_id)
+            facets = plan(session, req.query, req.fact_a, req.fact_b)
+            result = runtime.pipeline.retrieve_and_decide(
+                query=req.query,
+                fact_a=facets[0],
+                fact_b=facets[1],
+                backend=req.backend,
+                calibration_mode=req.calibration_mode,
+                top_k=req.top_k,
+                policy_id=req.policy_id,
+                explain=req.explain,
+            )
+        except Abstain as exc:
+            return {"status": "abstained", "reasoning": session.trace(str(exc))}
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        failure = None
+        if req.generate_answer:
+            try:
+                if result["status"] != "decided":
+                    raise Abstain("insufficient_evidence")
+                result["generation"] = generate(session, req.query, facets, result["documents"])
+            except Abstain as exc:
+                failure = str(exc)
+                result["generation"] = {"status": "abstained", "answer": None, "citations": []}
+        result["reasoning"] = session.trace(failure)
+        return result
+
+    @app.get("/v1/documents")
+    def list_documents(limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        docs = runtime.store.list_documents(limit=limit, offset=offset)
+        return {
+            "total": runtime.store.count_documents(),
+            "store": runtime.store.store_kind,
+            "documents": [
+                {
+                    "id": d.id,
+                    "external_id": d.external_id,
+                    "title": d.title,
+                    "content": d.content,
+                    "source": d.source,
+                    "metadata": d.metadata,
+                    "created_at": d.created_at,
+                }
+                for d in docs
+            ],
+        }
+
+    @app.post("/v1/documents", status_code=201)
+    def create_document(payload: DocumentCreate) -> dict[str, Any]:
+        try:
+            ids = runtime.pipeline.ingest_document(
+                payload.title, payload.content, source=payload.source
+            )
+            return {"inserted_ids": ids, "chunks": len(ids)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/v1/documents/{doc_id}")
+    def delete_document(doc_id: int) -> dict[str, Any]:
+        if not runtime.store.delete_document(doc_id):
+            raise HTTPException(status_code=404, detail="Document not found")
+        return {"deleted": True, "id": doc_id}
+
+    @app.get("/v1/validation")
+    def get_validation() -> dict[str, Any]:
+        if runtime.validation_report is None:
+            return {
+                "status": "not_run",
+                "calibration_status": runtime.pipeline.calibration[1],
+                "report": None,
+            }
+        return {
+            "status": "ready",
+            "calibration_status": "fitted",
+            "report": runtime.validation_report,
+        }
+
+    @app.post("/v1/validation/run")
+    def trigger_validation() -> dict[str, Any]:
+        try:
+            with FileLock(str(runtime.calibrator_path) + ".lock", timeout=0):
+                if sha256(checkpoint.read_bytes()).hexdigest() != checkpoint_digest:
+                    raise HTTPException(409, "Checkpoint changed; restart the application")
+                report = run_score_validation(
+                    runtime.checkpoint,
+                    runtime.embedder,
+                    calibrator_path=runtime.calibrator_path,
+                    store=runtime.store,
+                )
+                runtime.pipeline.calibration = (
+                    ScoreCalibratorBundle.from_dict(report["calibrator"]),
+                    "fitted",
+                )
+                runtime.validation_report = report
+                runtime.store.save_experiment_run(
+                    f"score-validation:{runtime.embedder.model_name}:{model_id}",
+                    "fixed_passages",
+                    report["results"],
+                )
+        except Timeout as exc:
+            raise HTTPException(409, "Validation already running") from exc
+        return {"status": "ready", "report": report}
+
+    @app.get("/v1/experiments")
+    def get_experiments() -> dict[str, Any]:
+        return _collect_experiments(runtime.store)
+
+    @app.get("/v1/telemetry")
+    def get_telemetry(limit: int = 30) -> dict[str, Any]:
+        return {
+            "summary": runtime.store.decision_summary(),
+            "recent": runtime.store.recent_decisions(limit=limit),
+        }
+
+    @app.post("/v1/benchmarks/scoring")
+    def run_scoring_benchmark(req: BenchmarkRequest) -> dict[str, Any]:
+        batches = tuple(max(1, min(b, 4096)) for b in req.batches[:6])
+        return {
+            "dim": req.dim,
+            "native_available": native_available(),
+            "results": benchmark_backends(dim=req.dim, batches=batches),
+        }
+
+    if find_spec("jinja2") is not None:
+        from .web.router import build_web_router
+
+        web_router, mount_static = build_web_router()
+        mount_static(app)
+        app.include_router(web_router)
 
     return app

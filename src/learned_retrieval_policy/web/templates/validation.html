@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Score Calibration Validation · Learned Retrieval Policy{% endblock %}
+{% block content %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem">
+    <div>
+      <h2>Real-to-Synthetic Score Calibration Validation</h2>
+      <p class="muted" style="margin:0">Fit score mappings on calibration families and evaluate the frozen policy on fixed passages. Live search is measured separately.</p>
+    </div>
+    <button id="val-run-btn" onclick="triggerValidation()">Run Validation Benchmark</button>
+  </div>
+</div>
+
+<div id="val-content">
+  <div class="card"><p class="muted">Loading validation report…</p></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function renderValidation(report) {
+  if (!report) {
+    document.getElementById("val-content").innerHTML = `
+      <div class="card"><p class="muted">No validation report yet. Click <strong>Run Validation Benchmark</strong> above to fit calibrators and evaluate on held-out topic families.</p></div>`;
+    return;
+  }
+  const s = report.distribution_shift;
+  const live = report.live_retrieval;
+  const rows = Object.entries(report.results).map(([name, r]) => `
+    <tr>
+      <td><strong>${LRP.esc(name)}</strong></td>
+      <td class="num">${(r.accuracy * 100).toFixed(1)}%</td>
+      <td class="num">${r.macro_recall != null ? (r.macro_recall * 100).toFixed(1) + "%" : "—"}</td>
+      <td class="num">${r.retrieve_hits}/${r.retrieve_support}</td>
+      <td class="num">${r.unneeded_searches}</td>
+      <td class="num">${r.nll != null ? r.nll.toFixed(4) : "—"}</td>
+    </tr>`).join("");
+
+  document.getElementById("val-content").innerHTML = `
+    <div class="card">
+      <h3>Live retrieval · ${LRP.esc(live.store)} · ${live.documents} documents at validation</h3>
+      <p>Top-3 set matches: ${live.same_set}/${live.queries} · Same order: ${live.same_order}/${live.queries} · Mean overlap: ${(live.mean_overlap_at_3 * 100).toFixed(1)}% · Annotated support recall@10: ${live.support_recall_at_10 == null ? "—" : (live.support_recall_at_10 * 100).toFixed(1) + "%"}</p>
+      <p class="muted">Reference passages can include distractors. Different rankings do not inherit their action labels.</p>
+    </div>
+    <h2>Fixed passages · descriptive results only</h2>
+    <div class="grid-3" style="margin-bottom:1.25rem">
+      <div class="metric-box"><div class="label">Fact-Presence ROC-AUC</div><div class="value">${s.fact_presence_roc_auc.toFixed(3)}</div></div>
+      <div class="metric-box"><div class="label">Real Present vs Absent Mean</div><div class="value">${s.real_present_mean.toFixed(2)} / ${s.real_absent_mean.toFixed(2)}</div></div>
+      <div class="metric-box"><div class="label">KS Shift (Present / Absent)</div><div class="value">${s.ks_present.toFixed(2)} / ${s.ks_absent.toFixed(2)}</div></div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Real vs Synthetic Score Distributions</h3>
+        <div id="hist-chart"></div>
+      </div>
+      <div class="card">
+        <h3>Held-Out Topic Families (${report.test_queries} queries)</h3>
+        <table>
+          <thead><tr><th>Method</th><th class="num">Accuracy</th><th class="num">Macro Recall</th><th class="num">Retrieve Hits</th><th class="num">Extra Searches</th><th class="num">NLL</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>`;
+
+  LRP.renderGroupedHistogram(document.getElementById("hist-chart"), s.hist_bins, [
+    {label: "Real Present", counts: s.hist_real_present, color: "#22c55e"},
+    {label: "Real Absent", counts: s.hist_real_absent, color: "#f59e0b"},
+    {label: "Synthetic Present (scaled)", counts: s.hist_synthetic_present.map((v) => Math.round(v / 120)), color: "#38bdf8"},
+    {label: "Synthetic Absent (scaled)", counts: s.hist_synthetic_absent.map((v) => Math.round(v / 120)), color: "#a855f7"},
+  ]);
+}
+
+async function loadValidation() {
+  const res = await fetch("/v1/validation");
+  const data = await res.json();
+  renderValidation(data.report);
+  if (!data.report) document.getElementById("val-content").insertAdjacentHTML("afterbegin",
+    `<p>Calibration: ${LRP.esc(data.calibration_status)}</p>`);
+}
+
+async function triggerValidation() {
+  const btn = document.getElementById("val-run-btn");
+  btn.disabled = true;
+  btn.textContent = "Running validation…";
+  try {
+    const res = await fetch("/v1/validation/run", {method: "POST"});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Validation failed");
+    renderValidation(data.report);
+  } catch (error) {
+    document.getElementById("val-content").textContent = error.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Run Validation Benchmark";
+  }
+}
+
+loadValidation();
+</script>
+{% endblock %}

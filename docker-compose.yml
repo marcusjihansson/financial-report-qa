@@ -1,0 +1,37 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lrp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lrp_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-learned_retrieval}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lrp} -d ${POSTGRES_DB:-learned_retrieval}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lrp}:${POSTGRES_PASSWORD:-lrp_dev_password}@db:5432/${POSTGRES_DB:-learned_retrieval}
+      POLICY_CHECKPOINT: /app/runs/example/policy.pt
+      CALIBRATOR_PATH: /app/runs/calibration/calibrator.json
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-fastembed}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      SEED_CORPUS_ON_START: "1"
+    volumes:
+      - ./runs:/app/runs
+
+volumes:
+  pgdata:

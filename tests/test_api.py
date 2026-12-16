@@ -29,6 +29,26 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             payload = {"documents": [scores[:2], scores[2:4], scores[4:]]}
             response = await client.post("/v1/decide", json=payload)
             self.assertEqual(response.json(), dict(expected, model_id=health["model_id"]))
+            catalog = (await client.get("/v1/policies")).json()
+            policies = {p["policy_id"]: p for p in catalog["policies"]}
+            self.assertEqual(catalog["default"], "transformer")
+            self.assertEqual(policies["transformer"]["model_id"], health["model_id"])
+            self.assertEqual(len(policies["transformer"]["checkpoint_sha256"]), 64)
+            explained = (await client.post("/v1/decide/explain", json=payload)).json()
+            self.assertEqual(explained["action"], expected["action"])
+            for name, value in expected["probabilities"].items():
+                self.assertAlmostEqual(explained["probabilities"][name], value, places=5)
+            for policy_id, action in (("always-stop", "stop"), ("heuristic", "rerank")):
+                body = dict(payload, policy_id=policy_id)
+                for route in ("/v1/decide", "/v1/decide/explain"):
+                    decision = (await client.post(route, json=body)).json()
+                    self.assertEqual(decision["model_id"], policies[policy_id]["model_id"])
+                    self.assertEqual(decision["action"], action)
+                    self.assertIsNone(decision["probabilities"])
+                    self.assertNotIn("attention_matrix", decision.get("explanation", {}))
+            for name in ("laya", "dspy", "unknown"):
+                rejected = await client.post("/v1/decide", json=dict(payload, policy_id=name))
+                self.assertEqual(rejected.status_code, 422)
             for invalid in ([], [[-1, 0]] * 3, [[1, 2]] * 3, [[0.4]] * 3):
                 response = await client.post("/v1/decide", json={"documents": invalid})
                 self.assertEqual(response.status_code, 422)

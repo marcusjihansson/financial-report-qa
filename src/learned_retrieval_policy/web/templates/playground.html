@@ -1,0 +1,261 @@
+{% extends "base.html" %}
+{% block title %}Playground · Learned Retrieval Policy{% endblock %}
+{% block content %}
+<label for="policy-sel">Decision policy</label>
+<select id="policy-sel">
+  {% for p in policies if p.status == "active" %}
+  <option value="{{ p.policy_id }}" {% if p.policy_id == default_policy %}selected{% endif %}>{{ p.label }}</option>
+  {% endfor %}
+</select>
+<div class="tabs">
+  <button class="tab-btn active" id="tab-retrieval" onclick="switchMode('retrieval')">Real Document Retrieval</button>
+  <button class="tab-btn secondary" id="tab-sandbox" onclick="switchMode('sandbox')">Direct Score Sandbox (6 Sliders)</button>
+</div>
+
+<section id="panel-retrieval">
+  <div class="card">
+    <h2>Adaptive Retrieval Playground</h2>
+    <p class="muted" style="margin-top:-0.4rem;margin-bottom:0.9rem">
+      Search <code>{{ store_kind }}</code> with <code>{{ embedding_model }}</code> and score the top three passages against both facts. The policy recommends one action without executing it.
+    </p>
+    <div class="presets">
+      {% for p in presets %}
+      <button type="button" class="secondary" onclick='loadPreset({{ p | tojson }})'>{{ p.label }}</button>
+      {% endfor %}
+    </div>
+    <form id="retrieve-form">
+      <label for="q-input">Question / Retrieval Query</label>
+      <input id="q-input" type="text" value="{{ presets[0].query }}" required />
+      {% if reasoning %}
+      <p class="muted">Leave either facet blank for DSPy to plan it. Supplied facets take priority.</p>
+      <button type="button" class="secondary" onclick="document.getElementById('fa-input').value = document.getElementById('fb-input').value = ''">Clear both facets</button>
+      {% else %}
+      <p class="muted">Manual mode · Set DSPY_MODEL and install the dspy extra to plan facets and generate answers.</p>
+      {% endif %}
+      <div class="grid-2">
+        <div>
+          <label for="fa-input">Fact A Facet</label>
+          <input id="fa-input" type="text" value="{{ presets[0].fact_a }}" {% if not reasoning %}required{% endif %} />
+        </div>
+        <div>
+          <label for="fb-input">Fact B Facet</label>
+          <input id="fb-input" type="text" value="{{ presets[0].fact_b }}" {% if not reasoning %}required{% endif %} />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label for="backend-sel">Evidence Scoring Backend</label>
+          <select id="backend-sel">
+            <option value="auto">Auto (C++ for small batch, NumPy for large)</option>
+            <option value="numpy">NumPy (float32 matmul)</option>
+            <option value="cpp" {% if not native_available %}disabled{% endif %}>C++17 / Cython (GIL-free double accum)</option>
+          </select>
+        </div>
+        <div>
+          <label for="cal-sel">Real-to-Synthetic Score Calibration</label>
+          <select id="cal-sel">
+            <option value="platt">Platt Logistic (when fitted)</option>
+            <option value="isotonic">Isotonic (PAVA)</option>
+            <option value="affine">Affine Moment-Match</option>
+            <option value="raw">Raw Cosine (Uncalibrated)</option>
+          </select>
+        </div>
+      </div>
+      {% if reasoning %}
+      <label><input id="generate-answer" type="checkbox" /> Generate and verify an answer from the three retrieved passages</label>
+      {% endif %}
+      <button type="submit" id="run-btn">Retrieve &amp; Decide</button>
+    </form>
+  </div>
+  <div id="retrieval-output"></div>
+</section>
+
+<section id="panel-sandbox" style="display:none">
+  <div class="grid-2">
+    <div class="card">
+      <h2>Direct 3×2 Evidence Sandbox</h2>
+      <p class="muted">Adjust the six match scores to see when the selected policy changes its recommendation.</p>
+      <div id="sliders"></div>
+    </div>
+    <div class="card" id="sandbox-output">
+      <p class="muted">Move any slider to score.</p>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const policySelect = document.getElementById("policy-sel");
+policySelect.addEventListener("change", () => {
+  document.getElementById("retrieval-output").replaceChildren();
+  if (document.getElementById("panel-sandbox").style.display !== "none") runSandbox();
+});
+function switchMode(mode) {
+  document.getElementById("panel-retrieval").style.display = mode === "retrieval" ? "block" : "none";
+  document.getElementById("panel-sandbox").style.display = mode === "sandbox" ? "block" : "none";
+  document.getElementById("tab-retrieval").className = mode === "retrieval" ? "tab-btn active" : "tab-btn secondary";
+  document.getElementById("tab-sandbox").className = mode === "sandbox" ? "tab-btn active" : "tab-btn secondary";
+  if (mode === "sandbox") runSandbox();
+}
+
+function loadPreset(p) {
+  document.getElementById("q-input").value = p.query;
+  document.getElementById("fa-input").value = p.fact_a;
+  document.getElementById("fb-input").value = p.fact_b;
+  runRetrieve();
+}
+
+function renderDecisionPanels(container, data, includeDocs) {
+  const trace = data.reasoning;
+  if (data.status === "abstained") {
+    container.textContent = `Unable to plan: ${trace.failure}. Enter two distinct facets or check provider settings.`;
+    return;
+  }
+  if (data.status === "insufficient_evidence") {
+    container.innerHTML = `<div class="alert">Found ${data.documents.length} of 3 required passages. Add documents before requesting a decision.</div>`;
+    return;
+  }
+  if (data.policy_id !== policySelect.value) return;
+  const exp = data.explanation || {};
+  const gen = data.generation;
+  const reasoningHtml = trace && (trace.calls.length || gen) ? `<div class="card">
+    <h3>${trace.simulated ? "Simulated · " : ""}Evidence requirements</h3>
+    <ol><li>${LRP.esc(data.fact_a)}</li><li>${LRP.esc(data.fact_b)}</li></ol>
+    ${gen?.answer ? `<h3>Grounded answer</h3><p>${LRP.esc(gen.answer)}</p>
+      ${gen.citations.map(c => `<blockquote>[${c.passage}] ${LRP.esc(c.quote)}</blockquote>`).join("")}` : ""}
+    ${trace.failure ? `<p>Abstained: ${LRP.esc(trace.failure)}</p>` : ""}
+    <small>${LRP.esc(trace.model)} · ${LRP.esc(trace.version)}
+    ${trace.calls.map(c => ` · ${LRP.esc(c.program)} ${c.duration_ms} ms (${c.total_tokens ?? "—"} tokens)`).join("")}</small>
+  </div>` : "";
+  const warnHtml = exp.calibration_warning
+    ? `<div class="alert">${LRP.esc(exp.calibration_warning)}</div>`
+    : "";
+  const cfHtml = exp.counterfactual
+    ? `<p class="mono" style="margin-top:0.6rem;color:#38bdf8">Counterfactual: ${LRP.esc(exp.counterfactual.summary)}</p>`
+    : "";
+  const timingsHtml = data.timings
+    ? `<div class="grid-3" style="margin-bottom:1rem">
+         <div class="metric-box"><div class="label">Embed</div><div class="value">${data.timings.embed_ms} ms</div></div>
+         <div class="metric-box"><div class="label">Vector Search</div><div class="value">${data.timings.retrieval_ms} ms</div></div>
+         <div class="metric-box"><div class="label">Evidence (${LRP.esc(data.backend_used)})</div><div class="value">${data.timings.scoring_us} µs</div></div>
+       </div>`
+    : "";
+
+  const docsHtml = includeDocs && data.documents
+    ? `<div class="card">
+         <h3>Retrieved Top-3 Passages &amp; Evidence Matrix</h3>
+         ${data.documents.map((d) => `
+           <div class="doc-card">
+             <div class="doc-card-head">
+               <span class="doc-title">#${d.rank} · ${LRP.esc(d.title)}</span>
+               <span class="pill">cos ${d.similarity.toFixed(3)} · raw [${d.raw_fact_scores[0].toFixed(2)}, ${d.raw_fact_scores[1].toFixed(2)}] → cal [${d.policy_fact_scores[0].toFixed(2)}, ${d.policy_fact_scores[1].toFixed(2)}]</span>
+             </div>
+             <div class="muted">${LRP.esc(d.content)}</div>
+           </div>`).join("")}
+       </div>`
+    : "";
+
+  container.innerHTML = `
+    ${reasoningHtml}
+    ${timingsHtml}
+    ${includeDocs ? `<p class="muted">Calibration: ${LRP.esc(data.requested_calibration_mode)} requested → ${LRP.esc(data.calibration_mode)} used (${LRP.esc(data.calibration_status)})</p>` : ""}
+    <div class="${exp.attention_matrix ? 'grid-2' : ''}">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem">
+          <h3 style="margin:0">${LRP.esc(data.model_id)}</h3>
+          <span class="action-badge action-${data.action}">${data.action}</span>
+        </div>
+        <div id="prob-bars-${includeDocs ? 'r' : 's'}"></div>
+        ${warnHtml}
+        <p class="muted" style="margin-top:0.75rem">${LRP.esc(exp.rationale || "")}</p>
+        ${exp.joint_scores ? `<p>Lower facet score by rank: ${exp.joint_scores.map(v => v.toFixed(3)).join(" · ")}</p>` : ""}
+        ${cfHtml}
+      </div>
+      ${exp.attention_matrix ? `<div class="card">
+        <h3>Decision Explanation</h3>
+        <div class="grid-2" style="grid-template-columns:1fr 1fr">
+          <div>
+            <div class="muted" style="margin-bottom:0.4rem">3×3 Self-Attention (Row 1 = decision token)</div>
+            <div id="attn-${includeDocs ? 'r' : 's'}"></div>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:0.4rem">Occlusion Sensitivity (ΔP on neutral 0.5)</div>
+            <div id="sens-${includeDocs ? 'r' : 's'}"></div>
+          </div>
+        </div>
+      </div>` : ""}
+    </div>
+    ${docsHtml}`;
+
+  if (data.probabilities) LRP.renderProbBars(document.getElementById(`prob-bars-${includeDocs ? 'r' : 's'}`), data.probabilities);
+  if (!exp.attention_matrix) return;
+  LRP.renderAttentionHeatmap(document.getElementById(`attn-${includeDocs ? 'r' : 's'}`), exp.attention_matrix);
+  LRP.renderSensitivities(document.getElementById(`sens-${includeDocs ? 'r' : 's'}`), exp.sensitivities);
+}
+
+async function runRetrieve() {
+  const btn = document.getElementById("run-btn");
+  btn.disabled = true;
+  btn.textContent = "Running…";
+  try {
+    const res = await fetch("/v1/retrieve-and-decide", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        policy_id: policySelect.value,
+        generate_answer: document.getElementById("generate-answer")?.checked ?? false,
+        query: document.getElementById("q-input").value,
+        fact_a: document.getElementById("fa-input").value,
+        fact_b: document.getElementById("fb-input").value,
+        backend: document.getElementById("backend-sel").value,
+        calibration_mode: document.getElementById("cal-sel").value,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Request failed");
+    renderDecisionPanels(document.getElementById("retrieval-output"), data, true);
+  } catch (err) {
+    document.getElementById("retrieval-output").innerHTML = `<div class="alert">${LRP.esc(err.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Retrieve & Decide";
+  }
+}
+
+document.getElementById("retrieve-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  runRetrieve();
+});
+
+// Sandbox sliders
+const defaultScores = [0.1, 0.1, 0.9, 0.95, 0.2, 0.3];
+const sliderLabels = ["R1 · Fact A", "R1 · Fact B", "R2 · Fact A", "R2 · Fact B", "R3 · Fact A", "R3 · Fact B"];
+const slidersDiv = document.getElementById("sliders");
+slidersDiv.innerHTML = defaultScores.map((val, i) => `
+  <div class="slider-row">
+    <span class="mono">${sliderLabels[i]}</span>
+    <input type="range" min="0" max="1" step="0.02" value="${val}" id="sl-${i}" oninput="document.getElementById('sv-${i}').textContent=Number(this.value).toFixed(2); runSandbox()" />
+    <span class="mono" id="sv-${i}">${val.toFixed(2)}</span>
+  </div>`).join("");
+
+let sandboxTimer = null;
+function runSandbox() {
+  clearTimeout(sandboxTimer);
+  sandboxTimer = setTimeout(async () => {
+    const vals = [0,1,2,3,4,5].map((i) => Number(document.getElementById(`sl-${i}`).value));
+    const res = await fetch("/v1/decide/explain", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({policy_id: policySelect.value, documents: [[vals[0], vals[1]], [vals[2], vals[3]], [vals[4], vals[5]]]}),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      document.getElementById("sandbox-output").textContent = data.detail || "Request failed";
+      return;
+    }
+    renderDecisionPanels(document.getElementById("sandbox-output"), data, false);
+  }, 60);
+}
+</script>
+{% endblock %}

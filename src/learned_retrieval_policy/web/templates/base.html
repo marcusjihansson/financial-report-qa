@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Adaptive Retrieval Policy{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">Learned <span>Retrieval Policy</span></div>
+    <nav>
+      <a href="/" class="{{ 'active' if active == 'playground' else '' }}">Playground</a>
+      <a href="/validation" class="{{ 'active' if active == 'validation' else '' }}">Score Validation</a>
+      <a href="/dashboard" class="{{ 'active' if active == 'dashboard' else '' }}">Dashboard</a>
+      <a href="/corpus" class="{{ 'active' if active == 'corpus' else '' }}">Corpus ({{ doc_count }})</a>
+      <a href="/docs" target="_blank">OpenAPI ↗</a>
+    </nav>
+    <div class="status-pills">
+      <span class="pill">default: {{ model_id }}</span>
+      <span class="pill {{ 'ok' if store_kind == 'pgvector' else 'warn' }}">store: {{ store_kind }}</span>
+      <span class="pill {{ 'ok' if native_available else 'warn' }}">C++ kernel: {{ 'active' if native_available else 'numpy-only' }}</span>
+    </div>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <script src="/static/app.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

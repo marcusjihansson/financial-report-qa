@@ -69,6 +69,72 @@ Temperature scaling minimises calibration-set negative log likelihood over 0.5â€
 
 `runs/example/report.json` contains losses, class counts, confusion matrices and test metrics. `runs/example/policy.pt` contains merged weights and the fitted temperature. Use `train --seed 43 --output runs/seed43` and `predict --checkpoint runs/seed43/policy.pt ...` to keep another run separate. This is a single-seed demonstration on simulated data, not evidence of real-world gains.
 
+## Run the retrieval playground
+
+Train the example checkpoint above, then start the application from the repository root:
+
+```sh
+uv sync --locked --extra train --extra app --extra retrieval --extra native
+.venv/bin/python scripts/build_native.py  # optional, requires a C++17 compiler
+.venv/bin/learned-retrieval-policy serve
+```
+
+Open [the playground](http://127.0.0.1:8000/), [validation](http://127.0.0.1:8000/validation), [corpus](http://127.0.0.1:8000/corpus) or [dashboard](http://127.0.0.1:8000/dashboard). Local startup uses offline hash embeddings and an in-memory corpus by default. Set `EMBEDDING_BACKEND=fastembed` for BGE (initial download). For PostgreSQL with pgvector, use `docker compose up --build` (defaults to FastEmbed) or set `DATABASE_URL` yourself. `.env.example` lists the Compose settings; export variables explicitly when running locally.
+
+The database records its embedding model, width and preprocessing version. Use a fresh database and re-ingest source documents when switching encoders or upgrading a populated unversioned index. Old vectors cannot be identified by width alone.
+
+Run validation from the UI to fit score mappings and record a live search snapshot. Requests use raw scores until a compatible fit exists. The CLI runs the same check against an isolated in-memory benchmark corpus:
+
+```sh
+.venv/bin/learned-retrieval-policy validate-scores --embedder hash --output runs/hash-check
+```
+
+The fixed-passage experiment fits on 12 queries and measures the frozen policy on 12 other queries from disjoint families. Its accuracy describes those supplied triples only. Live retrieval searches all 24 queries and reports reference overlap and recall of annotated supporting passages, without assigning action labels to changed rankings. Rerun after changing the corpus.
+
+Run `.venv/bin/python -m unittest discover -s tests -v` for the offline suite. The optional pgvector test needs `LRP_TEST_DATABASE_URL` pointing to an **empty, disposable** database; it creates a two-dimensional test collection and checks encoder isolation across restarts.
+
+### Compare decision policies
+
+Select a policy in the playground or send `policy_id` to `/v1/decide`, `/v1/decide/explain` or `/v1/retrieve-and-decide`. These endpoints recommend one action. They do not execute another search or rerank the passages. `backend` independently controls evidence scoring (`auto`, `numpy`, `cpp`).
+
+| `policy_id` | Decision rule |
+|---|---|
+| `transformer` (default) | Synthetic Transformer with merged LoRA weights and temperature-scaled probabilities. |
+| `heuristic` | Both facet scores must be â‰¥ 0.5 **in the same passage**. Stop if rank 1 qualifies, rerank if only rank 2 or 3 qualifies, otherwise retrieve. |
+| `always-stop` | Stop regardless of scores. |
+
+The heuristic uses mapped scores when available. The midpoint threshold is a baseline, not a fitted cutoff. Both baselines return `probabilities: null`. `GET /v1/policies` lists model IDs, checkpoint hashes, feature schemas, actions, compatible score mappings and capabilities. Only `active` entries can serve requests.
+
+```sh
+curl -s http://127.0.0.1:8000/v1/decide/explain \
+  -H 'Content-Type: application/json' \
+  -d '{"policy_id":"heuristic","documents":[[0.1,0.1],[0.9,0.95],[0.2,0.3]]}'
+```
+
+This example recommends `rerank`. Use `/v1/decide` for direct inference without explanations, or set `"explain": false` on retrieval requests to skip attention, occlusion and counterfactual analysis.
+
+### Optional DSPy planning and grounded answers
+
+For a local installation with an Ollama chat model, set `DSPY_MODEL` to an installed tag prefixed with `ollama_chat/`. For example:
+
+```sh
+uv sync --locked --extra train --extra app --extra retrieval --extra dspy
+DSPY_MODEL=ollama_chat/qwen3:4b OLLAMA_BASE_URL=http://127.0.0.1:11434 \
+  .venv/bin/learned-retrieval-policy serve
+```
+
+In the playground, clear both facets and select **Generate and verify**. Or send:
+
+```sh
+curl -s http://127.0.0.1:8000/v1/retrieve-and-decide \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"Which operator computes cosine distance in pgvector and which index supports it?","generate_answer":true}'
+```
+
+`question` aliases `query`. Supply `fact_a` or `fact_b` to override a requirement; supplying both bypasses planning. With no `DSPY_MODEL`, manual retrieval works offline. DSPy handles text tasks independently of `policy_id`. The default Compose image omits DSPy.
+
+Generation is opt-in. The provider receives the question, requirements and the three selected passage texts, regardless of the recommended action. The service checks each citation against that numbered context and its exact quote, then asks a separate verifier call whether each claim follows from the quote. Model judgments can be wrong. Check `generation.status` for `answered` or `abstained`; a planning failure sets the top-level status to `abstained`. `reasoning` records the program version, model, simulation flag, per-call timing, reported token usage and any failure reason. `DSPY_TIMEOUT_SECONDS` sets the provider request timeout (default 30 seconds).
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:

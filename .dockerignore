@@ -1,0 +1,13 @@
+**
+!pyproject.toml
+!uv.lock
+!README.md
+!src/**
+!benchmarks/**
+!scripts/build_native.py
+!sql/init.sql
+**/__pycache__/
+**/*.so
+**/*.pyd
+**/build/
+benchmarks/native_scores.cpp
