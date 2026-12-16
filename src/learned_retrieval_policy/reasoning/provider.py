@@ -37,6 +37,7 @@ class DSPyProvider:
     api_base: str | None = None
     simulated: bool = False
     max_tokens: int = 1024
+    max_price: tuple[float, float] | None = None
 
     def predict(self, program: str, **inputs: Any) -> tuple[dict, dict]:
         try:
@@ -53,6 +54,10 @@ class DSPyProvider:
             # Route only to providers that honour every requested parameter, including JSON
             # mode. Without this, some providers ignored JSON mode and broke parsing.
             options["extra_body"] = {"provider": {"require_parameters": True}}
+            if self.max_price:
+                options["extra_body"]["provider"]["max_price"] = dict(
+                    zip(("prompt", "completion"), self.max_price, strict=True)
+                )
         lm = signatures.TracedLM(
             self.model,
             cache=False,

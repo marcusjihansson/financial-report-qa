@@ -248,7 +248,7 @@ uv run --locked --extra train --extra serve --extra retrieval --extra dspy \
   --cached --cache-dir runs/cache-v2 --workers 6 --output runs/v2-test-top_k
 ```
 
-`--cache-dir` persists responses (keyed by model, prompt-file hash and exact inputs) and corpus vectors, so reruns are free. Latency and cost are reported as uncached equivalents from the original calls. `--max-usd` caps real spend during priming (protocol default $5). Calibrate with `validate-scores --embedder fastembed --output runs/calibration-bge`.
+`--cache-dir` persists successful responses (keyed by model, prompt-file hash and exact inputs) and corpus vectors. Cache misses and retries can incur charges. Latency and cost are reported as uncached equivalents from the original calls. Phase 7b's `--max-usd` checks reported successful-call spend before dispatch (default $5); concurrent calls can overshoot. Calibrate with `validate-scores --embedder fastembed --output runs/calibration-bge`.
 
 **Held-out test results (300 questions per policy)**, from [`results/phase7b/test-top_k`](results/phase7b/test-top_k/report.md):
 
@@ -259,13 +259,13 @@ uv run --locked --extra train --extra serve --extra retrieval --extra dspy \
 | joint coverage | 35.0% | 40.7% | −0.047 [−0.086, −0.008] | 0.007 | 48.7% | 2.33 | 0.31 |
 | Transformer | 35.0% | 40.7% | −0.047 [−0.088, −0.006] | 0.011 | 48.7% | 2.46 | 0.31 |
 
-No adaptive policy met the protocol targets: each lost about five F1 points with confidence intervals excluding zero, and used more searches. The learned and heuristic policies chose `retrieve` on almost every call (Transformer: 702 retrieve, 29 stop, 5 rerank). Their calibrated facet scores rarely reach the region the synthetic policy learned as sufficient, so 228 of 300 Transformer requests ended because the policy budget was exhausted. Each extra search pushes a passage out of the three the generator sees, and context support recall falls from 78% to 74%. Pool recall (85.5%) is identical across policies: the evidence was already retrieved, and the first search was enough.
+No adaptive policy met the protocol targets: each lost about five F1 points with confidence intervals excluding zero, and used more searches. The Transformer recommended retrieve 702 times, stop 29 times and rerank 5 times; 228 of 300 requests exhausted the policy budget. A successful merge replaces the third passage. Context support recall fell from 78% to about 74%, while pool recall stayed near 85.5% (85.3% for the heuristic). Similar aggregate recall can hide gains and losses on individual questions.
 
-**Ablation: generator sees only rank one** ([`results/phase7b/test-rank_one`](results/phase7b/test-rank_one/report.md)). Always-stop F1 falls from 45.3% to 3.5%, and 203 of 300 requests abstain with `missing_support`. HotpotQA answers need two passages, so the Phase 7 single-passage contract, not the decision policy, caused the near-zero Phase 7 scores.
+**Ablation: generator sees only rank one** ([`results/phase7b/test-rank_one`](results/phase7b/test-rank_one/report.md)). Always-stop F1 falls from 45.3% to 3.5%, and 203 of 300 requests abstain with `missing_support`. This implicates single-passage generation as a major bottleneck under Gemma; Phase 7 also used a different model and sample.
 
 **Remaining losses are generation and verification.** Always-stop abstains on 46%: missing support (34), the planner rejecting the question as not two-fact (29), quote mismatches (23), verifier rejections (24), empty answers (14), unparseable output (9) and provider errors (4). When it answers, EM is 74% and 97% of citations point to annotated supporting titles. Phase 10 targets these steps with DSPy optimisation.
 
-Three dev runs (`results/phase7b/dev/`) found and fixed mechanical problems before the test split was touched: a provider ignoring JSON mode, abstention on non-executable actions, a merge that displaced supporting passages, temperature-0 reformulations repeating themselves and a cache key that omitted the prompt text. All are listed as dated amendments in [protocol v2](src/learned_retrieval_policy/experiments/protocol-v2.json). Total OpenRouter spend for 7b, including all dev, test and ablation runs: **$0.41**. Requests were served by 11 providers; the manifests record each call's provider, and the cache fixes the responses used for scoring.
+Three dev runs (`results/phase7b/dev/`) found and fixed mechanical problems before the test split was touched: a provider ignoring JSON mode, abstention on non-executable actions, a merge that displaced supporting passages, temperature-0 reformulations repeating themselves and a cache key that omitted the prompt text. All are listed as dated amendments in [protocol v2](src/learned_retrieval_policy/experiments/protocol-v2.json). The five replay manifests record **$0.41** for successful uncached calls. They aggregate provider counts, including calls with unknown provider.
 
 ## Serve the policy
 
