@@ -267,6 +267,20 @@ No adaptive policy met the protocol targets: each lost about five F1 points with
 
 Three dev runs (`results/phase7b/dev/`) found and fixed mechanical problems before the test split was touched: a provider ignoring JSON mode, abstention on non-executable actions, a merge that displaced supporting passages, temperature-0 reformulations repeating themselves and a cache key that omitted the prompt text. All are listed as dated amendments in [protocol v2](src/learned_retrieval_policy/experiments/protocol-v2.json). The five replay manifests record **$0.41** for successful uncached calls. They aggregate provider counts, including calls with unknown provider.
 
+### Phase 8: when would another action help?
+
+On 79 development questions with all three outcomes, stopping immediately scored **51.1% F1**. Choosing the best action in hindsight scored **59.1%**. Only eight decisions accounted for that gain: five extra searches and three reranks. On training data, only 18 of 501 decisions improved on stopping.
+
+| First action or rule (dev) | F1 | Searches | Utility | Gap to oracle [paired 95% CI] |
+|---|---:|---:|---:|---:|
+| Always stop | 51.1% | 1.00 | .511 | .074 [.026, .131] |
+| Fixed depth | 44.6% | 2.00 | .346 | .239 [.171, .316] |
+| Joint coverage | 45.8% | 1.78 | .380 | .205 [.139, .280] |
+| Always rerank | 20.0% | 1.00 | .200 | .386 [.284, .489] |
+| Hindsight oracle | 59.1% | 1.06 | .585 | — |
+
+Utility subtracts 0.10 per extra search. Every branch stops after at most one extra action. These are complete-case development estimates, not Phase 7b test scores. The oracle can see which answers succeeded; a learned policy has to predict those rare wins from pre-decision evidence. The [dataset card, labels and report](results/phase8/README.md) include exclusions, ties, examples and sensitivity to the search penalty.
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:

@@ -5,6 +5,29 @@ after dense retrieval. It does not bound multi-step policies, other rerankers or
 other generators. Hindsight has access to the realized generation outcomes,
 including lucky answers, so its gains need not be predictable from the features.
 
+## Published artifacts
+
+[Training labels](labels-train.jsonl.gz) and [development labels](labels-dev.jsonl.gz)
+are gzip-compressed JSON Lines. The [report](report.json) includes SHA-256
+hashes of the decompressed bytes, branch examples, missingness, penalty sweep
+and paired intervals. The labels can be used without API access.
+
+| Split | Sampled | No plan | Incomplete | Complete | Stop only | Stop/rerank tie | Retrieve only | Rerank only |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Train | 600 | 48 | 51 | 501 | 233 | 250 | 11 | 7 |
+| Dev | 100 | 7 | 14 | 79 | 29 | 42 | 5 | 3 |
+
+At λ = .10, the hindsight utility advantage over stopping was .025
+[.013, .038] on train and .074 [.026, .131] on dev. All five penalties gave
+the same tie-broken choices. Always predicting stop matches 483/501 training
+targets (96.4%) while capturing none of the available improvement. Evaluate
+utility regret as well as action counts. Complete cases include 228 bridge and
+273 comparison questions on train, 36 and 43 on dev.
+
+The ledger recorded $0.4261 in reported charges across 4,060 priced attempts.
+174 provider errors and nine parse failures had no price. Including their
+full reservations gives $10.31 against the $12 cap, not a billed total.
+
 ## Sampling and isolation
 
 Source: [HotpotQA](https://hotpotqa.github.io/) (Yang et al., 2018),
