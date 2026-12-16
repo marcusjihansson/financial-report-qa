@@ -213,18 +213,59 @@ Use a new directory for each run. `manifest.json` freezes the dataset, split, co
 For real data, prepare a local derivative of [HotpotQA](https://hotpotqa.github.io/) (Yang et al., 2018; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) from the [pinned distractor validation split](https://huggingface.co/datasets/hotpotqa/hotpot_qa/tree/1908d6afbbead072334abe2965f91bd2709910ab). The preparation command joins sentences, retains answers and supporting titles, and selects eight bridge and eight comparison questions with disjoint title sets. The first four of each family form local development, the rest local test. Both search the same 160-passage corpus. This is not the official test set.
 
 ```sh
-uv run --locked --extra hotpot learned-retrieval-policy prepare-hotpot
+uv run --locked --extra hotpot learned-retrieval-policy prepare-hotpot --version v1
 # Export DSPY_MODEL and the relevant provider settings first.
 uv run --locked --extra train --extra serve --extra retrieval --extra dspy \
-  learned-retrieval-policy replay --hotpot runs/hotpot-v1.json --split dev \
+  learned-retrieval-policy replay --protocol v1 --hotpot runs/hotpot-v1.json --split dev \
   --embedder fastembed --output runs/hotpot-dev
 ```
 
-`--checkpoint` selects existing weights. `--cached` primes an in-memory generator cache before timing, then disallows misses; priming makes real calls. Cached token counts represent uncached equivalents. `--usd-per-million-tokens` sets a blended estimated rate (default zero for local inference, excluding hardware and power). Unreported usage is flagged. Never compare cached latencies to uncached ones.
+Protocol v1 and `hotpot-v1` are kept for reproducing this first study; Phase 7b below supersedes them. `--checkpoint` selects existing weights. `--cached` primes a generator cache before timing, then disallows misses; priming makes real calls. Cached token counts represent uncached equivalents. `--usd-per-million-tokens` sets a blended estimated rate (default zero for local inference, excluding hardware and power). Unreported usage is flagged. Never compare cached latencies to uncached ones.
 
 The [frozen protocol](src/learned_retrieval_policy/experiments/protocol.json) requires mean answer F1 within 0.02 of always-stop and at least 10% fewer searches than fixed-depth. Abstentions and failures score zero. EM/F1 compare the full answer without citation markers to the short reference; verbosity can reduce both. Citation support measures the fraction of citations pointing to annotated titles, separately from the generator's quote and entailment checks. Each selected HotpotQA question has two supporting titles: the current rank-one generation contract caps final support recall at 50%. The report also measures retained-pool recall, action counts, termination reasons, token usage, latency and paired differences by family. Development and simulated runs cannot qualify a policy for promotion.
 
-First local development run (8 questions, BGE-small, primed cache, `qwen3-4b-synth` via Ollama): every policy scored 0% EM and ≤1.9% F1. The bottleneck is generation, not the policy. The 4B model often returned one claim instead of the required two, which the parser rejects (`invalid_output`). Two-hop bridge answers also rarely fit within one passage. Retained-pool recall was 87.5%. Fixed-depth also hit `no_new_evidence` twice. Local test-split questions have not been run.
+First local development run (8 questions, BGE-small, primed cache, `qwen3-4b-synth` via Ollama): every policy scored 0% EM and ≤1.9% F1. The bottleneck is generation, not the policy. The 4B model often returned one claim instead of the required two, which the parser rejects (`invalid_output`). Two-hop bridge answers also rarely fit within one passage. Retained-pool recall was 87.5%. Fixed-depth also hit `no_new_evidence` twice. The v1 test split was never run; Phase 7b replaced the study.
+
+### Phase 7b: fair generation contract and held-out comparison
+
+Phase 7 could not separate decision quality from generation failures. Phase 7b fixed the answer contract, used a stronger generator and evaluated 300 held-out questions once under a protocol committed before the test run (`348cf16`).
+
+| Setting | Value |
+|---|---|
+| Data | `hotpot-v2`: 400 HotpotQA distractor questions (dev 50 + 50, test 150 + 150 bridge/comparison), disjoint context titles, 4,000 passages |
+| Generator | `openrouter/google/gemma-4-31b-it`, temperature 0, seed 0, JSON mode, routed only to providers honouring all parameters |
+| Context | Final top three passages; two quote-checked claims plus a short answer; a separate verifier call |
+| Retrieval | BGE-small dense, pool of ten, Platt mapping fitted only on the bundled two-fact benchmark |
+| Statistics | 10,000-sample paired bootstrap on F1, exact McNemar on EM |
+
+```sh
+uv run --locked --extra hotpot learned-retrieval-policy prepare-hotpot     # writes runs/hotpot-v2.json
+export DSPY_MODEL=openrouter/google/gemma-4-31b-it OPENROUTER_API_KEY=...
+uv run --locked --extra train --extra serve --extra retrieval --extra dspy \
+  learned-retrieval-policy replay --hotpot runs/hotpot-v2.json --split test \
+  --embedder fastembed --checkpoint runs/example/policy.pt \
+  --calibrator runs/calibration-bge/calibrator.json \
+  --cached --cache-dir runs/cache-v2 --workers 6 --output runs/v2-test-top_k
+```
+
+`--cache-dir` persists responses (keyed by model, prompt-file hash and exact inputs) and corpus vectors, so reruns are free. Latency and cost are reported as uncached equivalents from the original calls. `--max-usd` caps real spend during priming (protocol default $5). Calibrate with `validate-scores --embedder fastembed --output runs/calibration-bge`.
+
+**Held-out test results (300 questions per policy)**, from [`results/phase7b/test-top_k`](results/phase7b/test-top_k/report.md):
+
+| Policy | EM | F1 | ΔF1 vs always-stop [95% CI] | EM McNemar p | Answered | Searches | USD / 1k questions |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| always-stop | 40.3% | **45.3%** | — | — | 54.3% | 0.90 | 0.26 |
+| fixed-depth | 34.0% | 39.9% | −0.054 [−0.097, −0.013] | 0.003 | 49.0% | 1.80 | 0.29 |
+| joint coverage | 35.0% | 40.7% | −0.047 [−0.086, −0.008] | 0.007 | 48.7% | 2.33 | 0.31 |
+| Transformer | 35.0% | 40.7% | −0.047 [−0.088, −0.006] | 0.011 | 48.7% | 2.46 | 0.31 |
+
+No adaptive policy met the protocol targets: each lost about five F1 points with confidence intervals excluding zero, and used more searches. The learned and heuristic policies chose `retrieve` on almost every call (Transformer: 702 retrieve, 29 stop, 5 rerank). Their calibrated facet scores rarely reach the region the synthetic policy learned as sufficient, so 228 of 300 Transformer requests ended because the policy budget was exhausted. Each extra search pushes a passage out of the three the generator sees, and context support recall falls from 78% to 74%. Pool recall (85.5%) is identical across policies: the evidence was already retrieved, and the first search was enough.
+
+**Ablation: generator sees only rank one** ([`results/phase7b/test-rank_one`](results/phase7b/test-rank_one/report.md)). Always-stop F1 falls from 45.3% to 3.5%, and 203 of 300 requests abstain with `missing_support`. HotpotQA answers need two passages, so the Phase 7 single-passage contract, not the decision policy, caused the near-zero Phase 7 scores.
+
+**Remaining losses are generation and verification.** Always-stop abstains on 46%: missing support (34), the planner rejecting the question as not two-fact (29), quote mismatches (23), verifier rejections (24), empty answers (14), unparseable output (9) and provider errors (4). When it answers, EM is 74% and 97% of citations point to annotated supporting titles. Phase 10 targets these steps with DSPy optimisation.
+
+Three dev runs (`results/phase7b/dev/`) found and fixed mechanical problems before the test split was touched: a provider ignoring JSON mode, abstention on non-executable actions, a merge that displaced supporting passages, temperature-0 reformulations repeating themselves and a cache key that omitted the prompt text. All are listed as dated amendments in [protocol v2](src/learned_retrieval_policy/experiments/protocol-v2.json). Total OpenRouter spend for 7b, including all dev, test and ablation runs: **$0.41**. Requests were served by 11 providers; the manifests record each call's provider, and the cache fixes the responses used for scoring.
 
 ## Serve the policy
 
