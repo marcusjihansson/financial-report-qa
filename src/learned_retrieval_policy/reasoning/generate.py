@@ -1,5 +1,5 @@
 from .provider import Abstain, Session
-from .verify import check_citations, verify
+from .verify import check_answer, check_citations, verify
 
 
 def generate(
@@ -18,11 +18,13 @@ def generate(
         "GroundedAnswer", question=question, requirements=list(facets), passages=passages
     )
     claims = check_citations(output.get("claims"), documents)
+    answer = check_answer(output.get("answer"))
     if verify_support:
-        verify(session, question, list(facets), claims)
+        verify(session, question, list(facets), claims, answer)
     return {
         "status": "answered" if verify_support else "unverified",
-        "answer": " ".join(f"{c.text.strip()} [{c.passage}]" for c in claims),
+        "answer": answer,
+        "explanation": " ".join(f"{c.text.strip()} [{c.passage}]" for c in claims),
         "citations": [
             {**c.model_dump(), "document_id": documents[c.passage - 1]["id"]} for c in claims
         ],

@@ -33,9 +33,10 @@ class FakeProvider:
                 "claims": [
                     {"text": "It is in Oslo.", "passage": 1, "quote": "in Oslo"},
                     {"text": "It opens at 9 am.", "passage": 1, "quote": "opens at 9 am"},
-                ]
+                ],
+                "answer": "Oslo, 9 am",
             },
-            "VerifyEvidence": {"supported_a": True, "supported_b": True},
+            "VerifyEvidence": {"supported_a": True, "supported_b": True, "answer_follows": True},
             "ReformulateQuery": {"query": "Cedar Museum visiting hours"},
         }
 

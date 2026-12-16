@@ -47,20 +47,28 @@ class DSPyProvider:
             raise Abstain("dspy_unavailable") from exc
 
         options = {"api_base": self.api_base} if self.api_base else {}
-        lm = dspy.LM(
+        if self.model.startswith("openrouter/"):
+            # Deterministic decoding where the serving provider honours a seed.
+            options["seed"] = 0
+            # Route only to providers that honour every requested parameter, including JSON
+            # mode. Without this, some providers ignored JSON mode and broke parsing.
+            options["extra_body"] = {"provider": {"require_parameters": True}}
+        lm = signatures.TracedLM(
             self.model,
             cache=False,
             num_retries=0,
             timeout=self.timeout,
             max_tokens=self.max_tokens,
+            temperature=0.0,
             **options,
         )
         with dspy.context(
             lm=lm, adapter=signatures.SingleCallJSON(), disable_history=True, track_usage=True
         ):
             prediction = dspy.Predict(getattr(signatures, program))(**inputs)
-        usage = prediction.get_lm_usage() or {}
-        return prediction.toDict(), usage.get(self.model, {})
+        usage = dict((prediction.get_lm_usage() or {}).get(self.model, {}))
+        usage.update(lm.served or {})
+        return prediction.toDict(), usage
 
 
 def configured_provider() -> Provider | None:
@@ -106,8 +114,16 @@ class Session:
                         ),
                     )
                 output, usage = bounded(self.deadline, provider.predict, program, **inputs)
-            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            for key in (
+                "prompt_tokens",
+                "completion_tokens",
+                "total_tokens",
+                "cost",
+                "served_by",
+                "original_ms",
+            ):
                 record[key] = usage.get(key)
+            record["cached"] = bool(usage.get("cached"))
             if self.remaining_tokens is not None:
                 count = usage.get("completion_tokens")
                 if not isinstance(count, int) or count < 0:
@@ -130,7 +146,7 @@ class Session:
 
     def trace(self, failure: str | None = None) -> dict:
         return {
-            "version": "two-facet-v1",
+            "version": "two-facet-v2",
             "model": self.provider.model if self.provider else None,
             "simulated": bool(self.provider and self.provider.simulated),
             "calls": self.calls,

@@ -139,6 +139,7 @@ document.getElementById("answer-form").addEventListener("submit", async event =>
     output.innerHTML = `<div class="card">
       <h3>${data.usage.simulated ? "Simulated · " : ""}${data.answer ? "Answer" : "Abstained"}</h3>
       <p>${LRP.esc(data.answer || data.termination_reason)}</p>
+      ${data.explanation ? `<p class="muted">${LRP.esc(data.explanation)}</p>` : ""}
       ${data.citations.map(c => `<blockquote>Passage #${c.document_id} · ${LRP.esc(c.quote)}</blockquote>`).join("")}
       <h3>${LRP.esc(data.model_id)} · decision trace</h3>
       <ol>${data.steps.map(s => `<li>${LRP.esc(s.recommended)} → ${LRP.esc(s.executed || "not executed")}
@@ -175,6 +176,7 @@ function renderDecisionPanels(container, data, includeDocs) {
     <h3>${trace.simulated ? "Simulated · " : ""}Evidence requirements</h3>
     <ol><li>${LRP.esc(data.fact_a)}</li><li>${LRP.esc(data.fact_b)}</li></ol>
     ${gen?.answer ? `<h3>Grounded answer</h3><p>${LRP.esc(gen.answer)}</p>
+      <p class="muted">${LRP.esc(gen.explanation)}</p>
       ${gen.citations.map(c => `<blockquote>[${c.passage}] ${LRP.esc(c.quote)}</blockquote>`).join("")}` : ""}
     ${trace.failure ? `<p>Abstained: ${LRP.esc(trace.failure)}</p>` : ""}
     <small>${LRP.esc(trace.model)} · ${LRP.esc(trace.version)}

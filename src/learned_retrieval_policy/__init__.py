@@ -17,14 +17,21 @@ def main() -> None:
     prepare = commands.add_parser(
         "prepare-hotpot", help="prepare pinned HotpotQA development subset"
     )
-    prepare.add_argument("--output", type=Path, default=Path("runs/hotpot-v1.json"))
+    prepare.add_argument("--version", choices=("v1", "v2"), default="v2")
+    prepare.add_argument("--output", type=Path)
     compare = commands.add_parser("replay", help="compare bounded answer policies")
     compare.add_argument("--output", type=Path, required=True)
+    compare.add_argument("--protocol", choices=("v1", "v2"), default="v2")
+    compare.add_argument("--context", choices=("top_k", "rank_one"), help="ablation override")
     compare.add_argument("--checkpoint", type=Path)
+    compare.add_argument("--calibrator", type=Path)
     compare.add_argument("--hotpot", type=Path)
     compare.add_argument("--split", choices=("dev", "test"), default="dev")
     compare.add_argument("--embedder", choices=("hash", "fastembed"), default="hash")
     compare.add_argument("--cached", action="store_true")
+    compare.add_argument("--cache-dir", type=Path, help="persist responses and corpus vectors")
+    compare.add_argument("--max-usd", type=float, help="abort priming at this real spend")
+    compare.add_argument("--workers", type=int, default=1)
     compare.add_argument("--usd-per-million-tokens", type=float, default=0)
 
     train = commands.add_parser("train", help="run the synthetic CPU experiment")
@@ -59,10 +66,11 @@ def main() -> None:
     if args.command == "prepare-hotpot":
         from .experiments.datasets import prepare_hotpot
 
-        if args.output.exists():
+        path = args.output or Path(f"runs/hotpot-{args.version}.json")
+        if path.exists():
             parser.error("Choose a new subset path")
-        prepare_hotpot(args.output)
-        print(args.output)
+        prepare_hotpot(path, args.version)
+        print(path)
         return
 
     if args.command == "replay":
@@ -79,6 +87,12 @@ def main() -> None:
                 args.embedder,
                 args.cached,
                 args.usd_per_million_tokens,
+                protocol=args.protocol,
+                context=args.context,
+                calibrator_path=args.calibrator,
+                cache_dir=args.cache_dir,
+                max_usd=args.max_usd,
+                workers=max(1, args.workers),
             )
         )
         return

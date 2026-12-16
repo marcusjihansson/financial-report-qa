@@ -20,6 +20,10 @@ from .reasoning.provider import Abstain, Provider, Session
 from .reranking.base import Reranker
 from .retrieval import RetrievalPipeline, check_store
 
+CONTEXT_SIZE = 3
+# Limits that make further generation impossible or disallowed; everything else falls back.
+HARD_LIMITS = {"lm_call_budget", "token_budget", "timeout", "spend_cap", "cache_miss"}
+
 
 class Budget(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -38,6 +42,8 @@ class AnswerRequest(BaseModel):
     policy_id: str = DEFAULT_POLICY
     search_mode: Literal["dense", "hybrid"] = "dense"
     reranker: Literal["heuristic", "cross_encoder"] = "heuristic"
+    # top_k: the generator sees the final top three; rank_one is the Phase 4 ablation.
+    context: Literal["top_k", "rank_one"] = "top_k"
     budget: Budget = Field(default_factory=Budget)
 
 
@@ -74,6 +80,8 @@ class AnswerRun:
         self.steps = []
         self.initial_search = {}
         self.search_calls = 0
+        self.forced = None
+        self.context_size = CONTEXT_SIZE if request.context == "top_k" else 1
 
     def fetch(self, query):
         vector = bounded(self.deadline, self.pipeline.embedder.embed_queries, [query])[0]
@@ -97,14 +105,14 @@ class AnswerRun:
             reason = "stop"
         except (Abstain, TimeoutError) as exc:
             reason = str(exc) if isinstance(exc, Abstain) else "timeout"
-            output = {"status": "abstained", "answer": None, "citations": []}
+            output = {"status": "abstained", "answer": None, "explanation": None, "citations": []}
         if self.steps:
             self.steps[-1]["termination_reason"] = reason
         usage = self.session.trace(None if reason == "stop" else reason)
         usage["policy_calls"] = len(self.steps)
         usage["search_calls"] = self.search_calls
         usage["lm_calls"] = len(self.session.calls)
-        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens", "cost"):
             values = [call.get(key) for call in self.session.calls]
             usage[key] = sum(values) if None not in values else None
         metadata = {
@@ -113,7 +121,9 @@ class AnswerRun:
             "termination_reason": reason,
             "policy_id": self.req.policy_id,
             "model_id": self.model_id,
-            "context": "rank_one",
+            "forced_stop": self.forced,
+            "context": self.req.context,
+            "context_size": self.context_size,
             "budget": self.req.budget.model_dump(),
             "remaining": self.remaining(),
             "duration_ms": round((monotonic() - self.started) * 1000, 2),
@@ -137,11 +147,25 @@ class AnswerRun:
             raise Abstain("insufficient_evidence")
         vectors = bounded(self.deadline, self.pipeline.embedder.embed_queries, list(facets))
         queries = {_key(req.question)}
+        history = [req.question]
         seen = set()
+
+        def answer(forced=None):
+            # A non-executable action falls back to answering from the current context.
+            # Verification still abstains when that context is inadequate.
+            self.forced = forced
+            context = docs[: self.context_size]
+            return generate(
+                self.session,
+                req.question,
+                facets,
+                [{"id": d.id, "content": d.content} for d in context],
+            )
+
         for number in range(1, req.budget.policy_calls + 1):
             ids = tuple(_ids(docs[:3]))
             if ids in seen:
-                raise Abstain("repeated_state")
+                return answer("repeated_state")
             seen.add(ids)
             started = monotonic()
             raw = bounded(
@@ -176,23 +200,26 @@ class AnswerRun:
                 step["recommended"] = decision.action
                 if decision.action == "stop":
                     step["executed"] = "stop"
-                    return generate(
-                        self.session,
-                        req.question,
-                        facets,
-                        [{"id": docs[0].id, "content": docs[0].content}],
-                    )
+                    return answer()
                 if not context.remaining_budget:
-                    raise Abstain("policy_budget")
+                    step.update(executed="stop", forced="policy_budget")
+                    return answer("policy_budget")
                 if decision.action == "retrieve":
-                    missing = facets[int(mapped[0].argmin())]
-                    query = reformulate(self.session, req.question, missing)
-                    if _key(query) in queries:
-                        raise Abstain("repeated_query")
-                    queries.add(_key(query))
-                    hits, step["search"] = self.fetch(query)
-                    step["executed"] = "retrieve"
-                    docs, step["merge"] = merge(docs, hits)
+                    try:
+                        missing = facets[int(mapped[0].argmin())]
+                        query = reformulate(self.session, req.question, missing, history)
+                        if _key(query) in queries:
+                            raise Abstain("repeated_query")
+                        queries.add(_key(query))
+                        history.append(query)
+                        hits, search_trace = self.fetch(query)
+                        docs, step["merge"] = merge(docs, hits, self.context_size)
+                    except Abstain as exc:
+                        if str(exc) in HARD_LIMITS:
+                            raise
+                        step.update(executed="stop", forced=str(exc))
+                        return answer(str(exc))
+                    step.update(search=search_trace, executed="retrieve")
                 else:
                     docs, details = rerank(
                         req.question,

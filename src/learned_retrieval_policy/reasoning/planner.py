@@ -23,9 +23,17 @@ def plan(
     return a.strip(), b.strip()
 
 
-def reformulate(session: Session, question: str, missing_requirement: str) -> str:
+def reformulate(
+    session: Session,
+    question: str,
+    missing_requirement: str,
+    previous_queries: list[str] | None = None,
+) -> str:
     result = session.call(
-        "ReformulateQuery", question=question, missing_requirement=missing_requirement
+        "ReformulateQuery",
+        question=question,
+        missing_requirement=missing_requirement,
+        previous_queries=list(previous_queries or [question]),
     )
     query = result.get("query")
     if not isinstance(query, str) or not 0 < len(query.strip()) <= 1000:

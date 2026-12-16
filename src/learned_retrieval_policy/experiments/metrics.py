@@ -31,17 +31,26 @@ def measure(case, result, external):
     citations = result["citations"]
     prediction = re.sub(r"\s*\[\d+\]", "", result["answer"] or "")
     em, f1 = score(prediction, case["answer"])
+    calls = result["usage"]["calls"]
+    # Replace cache-hit time with the original provider time: an uncached-equivalent estimate.
+    latency = result["duration_ms"] + sum(
+        (c.get("original_ms") or 0) - c["duration_ms"] for c in calls if c.get("cached")
+    )
+    costs = [c.get("cost") for c in calls if not c.get("failure")]
     return {
         "em": em,
         "f1": f1,
         "answered": int(result["status"] == "answered"),
-        "support_recall": len(support.intersection(hits[:1])) / len(support),
+        # Recall of supporting titles inside the generator's final context.
+        "support_recall": len(support.intersection(hits[: result.get("context_size", 1)]))
+        / len(support),
         "pool_recall": len(support.intersection(hits)) / len(support),
         "citations": len(citations),
         "support_citations": sum(external[c["document_id"]] in support for c in citations),
         "searches": result["usage"]["search_calls"],
-        "latency_ms": result["duration_ms"],
+        "latency_ms": latency,
         "tokens": result["usage"]["total_tokens"],
+        "cost_usd": sum(costs) if None not in costs else None,
         "lm_calls": result["usage"]["lm_calls"],
     }
 
@@ -63,7 +72,10 @@ def summarize(rows):
         "p95_ms": float(np.percentile(latencies, 95)),
         "known_tokens": sum(m["tokens"] or 0 for m in metrics),
         "unknown_usage": sum(m["tokens"] is None for m in metrics),
+        "reported_cost_usd": sum(m["cost_usd"] or 0 for m in metrics),
+        "unknown_cost": sum(m["cost_usd"] is None for m in metrics),
         "termination": dict(Counter(r["termination_reason"] for r in rows)),
+        "forced_stops": dict(Counter(r.get("forced_stop") for r in rows if r.get("forced_stop"))),
         "recommendations": dict(
             Counter(s["recommended"] for r in rows for s in r["steps"] if s["recommended"])
         ),

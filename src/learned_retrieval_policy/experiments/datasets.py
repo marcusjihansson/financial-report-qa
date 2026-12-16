@@ -54,28 +54,59 @@ class FixtureProvider:
         if program == "ReformulateQuery":
             result = {"query": f"{place} is in city opens at"}
         elif program == "GroundedAnswer":
-            match = re.fullmatch(
-                r"\[1\] " + re.escape(place) + r" is in (\w+)\. It opens at (\w+)\.",
-                inputs["passages"][0],
-            )
-            result = {
-                "claims": [
-                    {"text": v, "quote": v, "passage": 1} for v in (match.groups() if match else [])
-                ]
-            }
+            result = {"claims": [], "answer": ""}
+            for number, passage in enumerate(inputs["passages"], 1):
+                match = re.fullmatch(
+                    rf"\[{number}\] " + re.escape(place) + r" is in (\w+)\. It opens at (\w+)\.",
+                    passage,
+                )
+                if match:
+                    result = {
+                        "claims": [
+                            {"text": v, "quote": v, "passage": number} for v in match.groups()
+                        ],
+                        "answer": " ".join(match.groups()),
+                    }
+                    break
         elif program == "VerifyEvidence":
             a, b = inputs["claims"]
-            result = {"supported_a": a.text == a.quote, "supported_b": b.text == b.quote}
+            result = {
+                "supported_a": a.text == a.quote,
+                "supported_b": b.text == b.quote,
+                "answer_follows": inputs["answer"] == f"{a.text} {b.text}",
+            }
         else:
             raise ValueError(program)
         return result, dict.fromkeys(("prompt_tokens", "completion_tokens", "total_tokens"), 0)
 
 
-def prepare_hotpot(path: Path):
+SUBSETS = {
+    # v1: first 200 validation rows in file order, 4 dev + 4 test per family.
+    "v1": {
+        "order": "file",
+        "dev": 4,
+        "test": 4,
+        "changes": "16 distractor dev questions; sentences joined; local dev/test split",
+        "sha256": PROTOCOL["subset_sha256"],
+    },
+    # v2: all validation rows ordered by SHA-256 of the question ID, 50 dev + 150 test per family.
+    "v2": {
+        "order": "sha256-id",
+        "dev": 50,
+        "test": 150,
+        "changes": "400 distractor dev questions ordered by SHA-256 of id; sentences joined; "
+        "disjoint context titles; local dev/test split",
+        "sha256": "0ded8a8db5db5903005b0e20c29022e48947a974994497fc1c613fbfbfacf395",
+    },
+}
+
+
+def prepare_hotpot(path: Path, version: str = "v2"):
     """Materialize CC BY-SA 4.0 data outside the package. No remote dataset code."""
     import pyarrow.parquet as pq
     from huggingface_hub import hf_hub_download
 
+    spec = SUBSETS[version]
     source = hf_hub_download(
         "hotpotqa/hotpot_qa",
         "distractor/validation-00000-of-00001.parquet",
@@ -85,17 +116,23 @@ def prepare_hotpot(path: Path):
     with open(source, "rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != PROTOCOL["hotpot_parquet_sha256"]:
             raise ValueError("Unexpected HotpotQA revision")
+    table = pq.read_table(source)
+    if spec["order"] == "file":
+        rows = table.slice(0, 200).to_pylist()
+    else:
+        rows = sorted(table.to_pylist(), key=lambda r: hashlib.sha256(r["id"].encode()).hexdigest())
+    per_family = spec["dev"] + spec["test"]
     cases, docs, seen = [], {}, set()
     counts = {"bridge": 0, "comparison": 0}
-    for row in pq.read_table(source).slice(0, 200).to_pylist():
+    for row in rows:
         family = row["type"]
         titles = row["context"]["title"]
         supporting = sorted(set(row["supporting_facts"]["title"]))
-        if counts[family] >= 8 or seen.intersection(titles) or len(supporting) != 2:
+        if counts[family] >= per_family or seen.intersection(titles) or len(supporting) != 2:
             continue
         if not set(supporting).issubset(titles) or len(set(titles)) != 10:
             continue
-        split = "dev" if counts[family] < 4 else "test"
+        split = "dev" if counts[family] < spec["dev"] else "test"
         counts[family] += 1
         seen.update(titles)
         for title, sentences in zip(titles, row["context"]["sentences"], strict=True):
@@ -110,21 +147,22 @@ def prepare_hotpot(path: Path):
                 "answer": row["answer"],
             }
         )
-    if len(cases) != 16:
+    if len(cases) != 2 * per_family:
         raise ValueError("Incomplete subset")
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(
         {
             "source": "Yang et al. (2018), https://hotpotqa.github.io/",
             "license": "https://creativecommons.org/licenses/by-sa/4.0/",
-            "changes": "16 distractor dev questions; sentences joined; local dev/test split",
+            "changes": spec["changes"],
             "revision": PROTOCOL["hotpot_revision"],
             "docs": docs,
             "cases": cases,
         },
         ensure_ascii=False,
     ).encode()
-    if hashlib.sha256(payload).hexdigest() != PROTOCOL["subset_sha256"]:
-        raise ValueError("Subset selection drift")
+    digest = hashlib.sha256(payload).hexdigest()
+    if digest != spec["sha256"]:
+        raise ValueError(f"Subset selection drift: {digest}")
     with path.open("xb") as stream:
         stream.write(payload)

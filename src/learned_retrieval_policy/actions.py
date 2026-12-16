@@ -12,15 +12,22 @@ POOL_SIZE = 10
 _rerank_workers = ThreadPoolExecutor(max_workers=2)
 
 
-def merge(previous, hits):
-    """Reserve rank one for the best unseen hit so the policy can inspect it."""
+def merge(previous, hits, slot: int = 1):
+    """Keep the previous top slot-1 passages and place the best unseen hit at rank `slot`.
+
+    The new hit is always inside both the generator context and the three-hit policy view.
+    Remaining ranks follow reciprocal-rank fusion of the previous pool and the new hits.
+    """
     seen = {d.id for d in previous}
     fresh = next((d for d in hits if d.id not in seen), None)
     if fresh is None:
         raise Abstain("no_new_evidence")
+    kept = previous[: slot - 1]
     ranked, details = fuse({"previous": previous, "new": hits}, POOL_SIZE)
-    rest = [d for d in ranked if d.id != fresh.id]
-    return [fresh, *rest[: POOL_SIZE - 1]], {**details, "promoted": fresh.id}
+    exclude = {d.id for d in kept} | {fresh.id}
+    rest = [d for d in ranked if d.id not in exclude]
+    merged = [*kept, fresh, *rest][:POOL_SIZE]
+    return merged, {**details, "promoted": fresh.id, "slot": slot}
 
 
 def search(store: VectorStore, query, vector, mode):

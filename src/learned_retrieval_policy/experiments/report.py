@@ -1,15 +1,19 @@
 import json
+from math import comb
 
-from .datasets import PROTOCOL
+import numpy as np
+
 from .metrics import summarize
 
+PAIRED = ("em", "f1", "answered", "support_recall", "searches", "latency_ms")
 
-def compare(rows):
+
+def _groups(rows, protocol):
     groups = {
         policy: {r["id"]: r for r in rows if r["policy_id"] == policy}
-        for policy in PROTOCOL["policies"]
+        for policy in protocol["policies"]
     }
-    baseline = groups[PROTOCOL["reference"]]
+    baseline = groups[protocol["reference"]]
     if (
         not baseline
         or any(g.keys() != baseline.keys() for g in groups.values())
@@ -17,91 +21,160 @@ def compare(rows):
         or len(rows) != len(groups) * len(baseline)
     ):
         raise ValueError("Incomplete or duplicate policy pairs")
-    summary = {p: summarize(list(g.values())) for p, g in groups.items()}
+    return groups, baseline
+
+
+def mcnemar(a: list[int], b: list[int]) -> float:
+    """Exact two-sided McNemar p-value on discordant pairs."""
+    only_a = sum(x and not y for x, y in zip(a, b, strict=True))
+    only_b = sum(y and not x for x, y in zip(a, b, strict=True))
+    n = only_a + only_b
+    if not n:
+        return 1.0
+    tail = sum(comb(n, i) for i in range(min(only_a, only_b) + 1)) / 2**n
+    return min(1.0, 2 * tail)
+
+
+def bootstrap(diffs: np.ndarray, resamples: int, seed: int, interval: float) -> list[float]:
+    rng = np.random.default_rng(seed)
+    means = diffs[rng.integers(0, len(diffs), (resamples, len(diffs)))].mean(axis=1)
+    tail = (1 - interval) / 2 * 100
+    return [float(np.percentile(means, tail)), float(np.percentile(means, 100 - tail))]
+
+
+def compare(rows, protocol):
+    groups, baseline = _groups(rows, protocol)
+    keys = sorted(baseline)
+    stats = protocol.get("statistics", {})
+    summary = {p: summarize([g[k] for k in keys]) for p, g in groups.items()}
+    tests = {}
+    for policy, group in groups.items():
+        f1 = np.array([group[k]["metrics"]["f1"] - baseline[k]["metrics"]["f1"] for k in keys])
+        tests[policy] = {
+            "f1_delta": float(f1.mean()),
+            "f1_delta_ci": bootstrap(
+                f1,
+                stats.get("bootstrap_resamples", 10000),
+                stats.get("bootstrap_seed", 0),
+                stats.get("interval", 0.95),
+            ),
+            "em_mcnemar_p": mcnemar(
+                [group[k]["metrics"]["em"] for k in keys],
+                [baseline[k]["metrics"]["em"] for k in keys],
+            ),
+        }
     paired = {}
     for family in sorted({r["family"] for r in rows}):
-        keys = [key for key, r in baseline.items() if r["family"] == family]
+        fkeys = [k for k in keys if baseline[k]["family"] == family]
         paired[family] = {
             policy: {
-                "n": len(keys),
+                "n": len(fkeys),
                 **{
-                    metric: sum(
-                        group[k]["metrics"][metric] - baseline[k]["metrics"][metric] for k in keys
-                    )
-                    / len(keys)
-                    for metric in (
-                        "em",
-                        "f1",
-                        "answered",
-                        "support_recall",
-                        "searches",
-                        "latency_ms",
-                    )
+                    m: sum(group[k]["metrics"][m] - baseline[k]["metrics"][m] for k in fkeys)
+                    / len(fkeys)
+                    for m in PAIRED
                 },
             }
             for policy, group in groups.items()
         }
-    return {"summary": summary, "paired_delta_vs_always_stop": paired}
+    return {"summary": summary, "tests_vs_reference": tests, "paired_delta_by_family": paired}
+
+
+def _pct(value):
+    return f"{value:.1%}" if value is not None else "—"
 
 
 def write_report(output, rows, manifest):
-    result = compare(rows)
-    cost_reference = result["summary"][PROTOCOL["cost_reference"]]["searches"]
-    for data in result["summary"].values():
-        data["estimated_token_cost_usd"] = (
+    protocol = manifest["protocol"]
+    result = compare(rows, protocol)
+    reference = result["summary"][protocol["reference"]]
+    cost_reference = result["summary"][protocol["cost_reference"]]["searches"]
+    for policy, data in result["summary"].items():
+        reported = data["reported_cost_usd"] if not data["unknown_cost"] else None
+        tokens = (
             data["known_tokens"] * manifest["usd_per_million_tokens"] / 1e6
             if not data["unknown_usage"]
             else None
         )
-        data["f1_delta"] = data["f1"] - result["summary"][PROTOCOL["reference"]]["f1"]
+        data["estimated_cost_usd"] = reported if reported else tokens
+        data["f1_delta"] = data["f1"] - reference["f1"]
         data["search_ratio"] = data["searches"] / cost_reference if cost_reference else None
         data["meets_numeric_targets"] = (
-            data["f1_delta"] >= PROTOCOL["minimum_paired_f1_delta"]
+            data["f1_delta"] >= protocol["minimum_paired_f1_delta"]
             and data["search_ratio"] is not None
-            and data["search_ratio"] <= PROTOCOL["maximum_relative_mean_search_calls"]
+            and data["search_ratio"] <= protocol["maximum_relative_mean_search_calls"]
         )
-    result["held_out_real_run"] = not manifest["simulated"] and manifest["split"] == "test"
+        data.update(result["tests_vs_reference"][policy])
+    result["held_out_real_run"] = (
+        not manifest["simulated"]
+        and manifest["split"] == "test"
+        and manifest["context"] == protocol["context"]
+    )
     result["laya"] = {
         "compatible": 0,
-        "questions": len(rows) // len(PROTOCOL["policies"]),
+        "questions": len(rows) // len(protocol["policies"]),
         "status": "incompatible",
     }
     (output / "report.json").write_text(json.dumps(result, indent=2, allow_nan=False))
+    n = reference["n"]
     lines = [
-        f"# {manifest['dataset']} / {manifest['split']} · {manifest['cache']} · {manifest['generator']}",
+        (
+            f"# {manifest['dataset']} / {manifest['split']} · context {manifest['context']} · "
+            f"{manifest['cache']} · {manifest['generator']}"
+        ),
         "",
-        "Diagnostic only. F1 includes abstentions. Support recall uses final rank one.",
+        f"{n} questions per policy. "
+        + (
+            "Held-out run under the frozen protocol."
+            if result["held_out_real_run"]
+            else "Diagnostic run; cannot qualify a policy."
+        ),
+        (
+            "F1 and EM score the short answer, with zero for abstentions. Support recall counts "
+            "supporting titles inside the generator context."
+        ),
         "",
-        "| Policy | EM | F1 | Answered | Support | Searches | p50 ms | p95 ms |",
+        "| Policy | EM | F1 | ΔF1 vs ref [95% CI] | EM McNemar p | Answered | Support | Searches |",
         "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for policy, data in result["summary"].items():
+    for policy, d in result["summary"].items():
+        low, high = d["f1_delta_ci"]
         lines.append(
-            f"| {policy} | {data['em']:.1%} | {data['f1']:.1%} | {data['answered']:.1%} | "
-            f"{data['support_recall']:.1%} | {data['searches']:.2f} | {data['p50_ms']:.1f} | {data['p95_ms']:.1f} |"
+            f"| {policy} | {d['em']:.1%} | {d['f1']:.1%} | {d['f1_delta']:+.3f} "
+            f"[{low:+.3f}, {high:+.3f}] | {d['em_mcnemar_p']:.3f} | {d['answered']:.1%} | "
+            f"{d['support_recall']:.1%} | {d['searches']:.2f} |"
         )
     lines += [
         "",
-        "| Policy | Pool recall | Cited support | Tokens (known) | Unknown usage | Est. USD |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| Policy | Pool recall | Cited support | p50 ms | p95 ms | Tokens | Est. USD | Targets |",
+        "|---|---:|---:|---:|---:|---:|---:|---|",
     ]
-    for policy, data in result["summary"].items():
-        precision = data["citation_support"]
-        cited = f"{precision:.1%}" if precision is not None else "—"
-        cost = data["estimated_token_cost_usd"]
-        estimate = f"{cost:.6f}" if cost is not None else "—"
+    for policy, d in result["summary"].items():
+        cost = d["estimated_cost_usd"]
         lines.append(
-            f"| {policy} | {data['pool_recall']:.1%} | {cited} | {data['known_tokens']} | {data['unknown_usage']} | {estimate} |"
+            f"| {policy} | {d['pool_recall']:.1%} | {_pct(d['citation_support'])} | "
+            f"{d['p50_ms']:.0f} | {d['p95_ms']:.0f} | {d['known_tokens']} | "
+            f"{f'{cost:.4f}' if cost is not None else '—'} | "
+            f"{'met' if d['meets_numeric_targets'] else 'not met'} |"
         )
     lines += [
         "",
-        f"Cost: {manifest['cost_basis']} at ${manifest['usd_per_million_tokens']}/M tokens.",
+        (
+            f"Cost: {manifest['cost_basis']}. Latency: {manifest['cache']} pass, with cached "
+            "provider time replaced by the original call time."
+        ),
         "",
-        "Laya: incompatible (0% coverage).",
-        "",
-        "## Paired F1 differences vs always-stop",
+        "## Termination reasons",
     ]
-    for family, policies in result["paired_delta_vs_always_stop"].items():
+    for policy, d in result["summary"].items():
+        forced = ", ".join(f"{k} {v}" for k, v in d["forced_stops"].items()) or "none"
+        lines.append(
+            f"- {policy}: "
+            + ", ".join(f"{k} {v}" for k, v in d["termination"].items())
+            + f" (forced stops: {forced})"
+        )
+    lines += ["", "Laya: incompatible (0% coverage).", "", "## Paired F1 differences by family"]
+    for family, policies in result["paired_delta_by_family"].items():
         lines.append(
             f"- {family}: " + ", ".join(f"{p} {d['f1']:+.3f}" for p, d in policies.items())
         )
