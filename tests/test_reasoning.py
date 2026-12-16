@@ -77,6 +77,16 @@ class ReasoningTests(unittest.TestCase):
             generate(self.session, QUESTION, FACETS, DOCS)
         self.assertEqual({c["program"] for c in self.session.calls}, {"GroundedAnswer"})
 
+    def test_malformed_output_has_explicit_reason(self):
+        class AdapterParseError(Exception):
+            pass
+
+        self.fake.responses["GroundedAnswer"] = AdapterParseError("raw model text")
+        with self.assertRaisesRegex(Abstain, "invalid_output"):
+            generate(self.session, QUESTION, FACETS, DOCS)
+        self.assertEqual(self.session.calls[-1]["failure"], "invalid_output")
+        self.assertNotIn("raw model text", str(self.session.calls))
+
     def test_exact_quote_does_not_prove_entailment(self):
         self.fake.responses["GroundedAnswer"]["claims"][0]["text"] = "It is in Paris."
         self.fake.responses["VerifyEvidence"]["supported_a"] = False

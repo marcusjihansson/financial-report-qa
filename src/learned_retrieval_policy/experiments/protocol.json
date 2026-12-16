@@ -1,0 +1,18 @@
+{
+  "version": "answer-v1",
+  "primary": "mean normalized answer token F1 including zero for abstentions and failures",
+  "reference": "always-stop",
+  "minimum_paired_f1_delta": -0.02,
+  "cost_reference": "fixed-depth",
+  "maximum_relative_mean_search_calls": 0.9,
+  "decision": "Both thresholds required on held-out real data. Simulation and development runs are diagnostic only.",
+  "context": "rank_one",
+  "pool_size": 10,
+  "policy_view": 3,
+  "policies": ["always-stop", "fixed-depth", "heuristic", "transformer"],
+  "actions": {"stop":"generate from rank one", "retrieve":"one reformulation and merge", "rerank":"joint coverage over retained pool"},
+  "budget": {"policy_calls":3,"lm_calls":5,"completion_tokens":4096,"timeout_seconds":60,"rerank_seconds":3},
+  "hotpot_revision": "1908d6afbbead072334abe2965f91bd2709910ab",
+  "subset_sha256": "b0adf127b0357155dea43f8d9de11dfb727e65c2f88c81d506279fc7155ad380",
+  "hotpot_parquet_sha256": "c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6"
+}

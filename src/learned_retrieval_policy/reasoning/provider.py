@@ -10,6 +10,19 @@ class Abstain(Exception):
     """A public reason code, never a provider error message."""
 
 
+def failure_reason(exc: BaseException) -> str:
+    """Public reason code. LiteLLM and adapter wrappers can nest the original error."""
+    error = exc
+    while error.__cause__ is not None:
+        error = error.__cause__
+    names = {type(e).__name__.lower() for e in (exc, error)}
+    if isinstance(error, TimeoutError) or any("timeout" in n for n in names):
+        return "provider_timeout"
+    if any("parse" in n for n in names):
+        return "invalid_output"
+    return "provider_error"
+
+
 class Provider(Protocol):
     model: str
     simulated: bool
@@ -107,12 +120,7 @@ class Session:
             record["failure"] = str(exc)
             raise
         except Exception as exc:
-            # LiteLLM and adapter wrappers can nest a transport timeout.
-            error = exc
-            while error.__cause__ is not None:
-                error = error.__cause__
-            timeout = isinstance(error, TimeoutError) or "timeout" in type(error).__name__.lower()
-            record["failure"] = "provider_timeout" if timeout else "provider_error"
+            record["failure"] = failure_reason(exc)
             if self.deadline is not None and monotonic() >= self.deadline:
                 record["failure"] = "timeout"
             raise Abstain(record["failure"]) from exc

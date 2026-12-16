@@ -14,6 +14,18 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     replay = commands.add_parser("evaluate", help="replay historical counts")
     replay.add_argument("--json", action="store_true", help="emit machine-readable results")
+    prepare = commands.add_parser(
+        "prepare-hotpot", help="prepare pinned HotpotQA development subset"
+    )
+    prepare.add_argument("--output", type=Path, default=Path("runs/hotpot-v1.json"))
+    compare = commands.add_parser("replay", help="compare bounded answer policies")
+    compare.add_argument("--output", type=Path, required=True)
+    compare.add_argument("--checkpoint", type=Path)
+    compare.add_argument("--hotpot", type=Path)
+    compare.add_argument("--split", choices=("dev", "test"), default="dev")
+    compare.add_argument("--embedder", choices=("hash", "fastembed"), default="hash")
+    compare.add_argument("--cached", action="store_true")
+    compare.add_argument("--usd-per-million-tokens", type=float, default=0)
 
     train = commands.add_parser("train", help="run the synthetic CPU experiment")
     train.add_argument("--output", type=Path, default=Path("runs/example"))
@@ -43,6 +55,33 @@ def main() -> None:
     serve_cmd.add_argument("--port", type=int, default=8000)
 
     args = parser.parse_args()
+
+    if args.command == "prepare-hotpot":
+        from .experiments.datasets import prepare_hotpot
+
+        if args.output.exists():
+            parser.error("Choose a new subset path")
+        prepare_hotpot(args.output)
+        print(args.output)
+        return
+
+    if args.command == "replay":
+        from .experiments.replay import replay as run_replay
+
+        if args.output.exists():
+            parser.error("Choose a new run directory")
+        print(
+            run_replay(
+                args.output,
+                args.checkpoint,
+                args.hotpot,
+                args.split,
+                args.embedder,
+                args.cached,
+                args.usd_per_million_tokens,
+            )
+        )
+        return
 
     if args.command == "evaluate":
         artifact = files(__package__).joinpath("historical-v6.json")

@@ -73,9 +73,11 @@ class AnswerRun:
         )
         self.steps = []
         self.initial_search = {}
+        self.search_calls = 0
 
     def fetch(self, query):
         vector = bounded(self.deadline, self.pipeline.embedder.embed_queries, [query])[0]
+        self.search_calls += 1
         return bounded(
             self.deadline, search, self.pipeline.store, query, vector, self.req.search_mode
         )
@@ -100,6 +102,7 @@ class AnswerRun:
             self.steps[-1]["termination_reason"] = reason
         usage = self.session.trace(None if reason == "stop" else reason)
         usage["policy_calls"] = len(self.steps)
+        usage["search_calls"] = self.search_calls
         usage["lm_calls"] = len(self.session.calls)
         for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
             values = [call.get(key) for call in self.session.calls]

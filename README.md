@@ -176,6 +176,56 @@ Each hybrid run scored 864 chunks lexically. Joint coverage embedded 48 addition
 
 Phase 4–5 verification: `LRP_TEST_DATABASE_URL=... .venv/bin/python -m unittest discover -s tests -q` passed 34 tests including the disposable PostgreSQL integration test. The tests cover action transitions, citation scope, budget exhaustion, fallback, rank ties and trace persistence.
 
+### Phase 6: Laya compatibility and archived shadow replay
+
+`GET /v1/policies` reports Laya as unavailable for selection and `live_compatibility.status` as `incompatible`. The application has a query, ranked chunks and facet scores. It cannot reconstruct the original graph distances, episode mentions, evidence references, intent route, regime or retain-boundary state. Live requests record this gap without contacting a sidecar. Historical v6 remains rejected for deployment.
+
+The optional `policies/laya.py` probe requires a separately operated loopback sidecar. It sends already-rendered, unredacted historical states from a local archive. `policies/laya_state.py` checks the digest of the original instructions and ordered five criteria. Neither the checkpoint nor the private archive is distributed here.
+
+```sh
+.venv/bin/python -m learned_retrieval_policy.policies.laya \
+  --url http://127.0.0.1:8001 --archive "$ARCHIVE" --checkpoint "$WEIGHTS"
+```
+
+The archive is JSON with `instructions`, `criteria`, `temperature` (fitted scalar), `archive_temperature` (historical evaluator) and `rows` containing `state_rich` and legal `probs`. Standard output contains one state-free JSON record per row. The probe checks health, backend and checkpoint identity, then posts `questions.next_action` to `/v1/systemone`. It masks `traverse` and `escalate` **after** scoring, normalizes by action name and rejects zero legal mass. The backend applies its fitted scalar once. Only the archived reference is rescaled for comparison: normalize `p_archive ** (T_archive / T_fitted)`. The wire rounds to four decimal places; require matching argmax and maximum absolute error ≤ 0.00025.
+
+Local Torch CPU smoke check, first eight archived rows per checkpoint. v3.1 uses its masked held-out archive; v6 uses the same eight historical cases across all seeds. The evaluator's five-choice temperature was 1.76015186. These are parity checks, not a fresh accuracy study.
+
+| Checkpoint | Fitted T | Matched actions | Max aligned error | Median round trip |
+|---|---:|---:|---:|---:|
+| v3.1 | 1.7674 | 8/8 | .0000671 | 1.97 s |
+| v6 / 20260925 | 1.6253 | 8/8 | .0001096 | 1.83 s |
+| v6 / 20260926 | 1.2056 | 8/8 | .0000716 | 1.73 s |
+| v6 / 20260927 | 1.2438 | 8/8 | .0000850 | 1.71 s |
+
+The v3.1 GGUF backend has a digest-checking adapter but was not tested. No v6 GGUF parity is claimed.
+
+### Phase 7: paired answer evaluation
+
+Run the complete controller offline, including a temporary synthetic policy trained with seed 42, without any API keys or existing checkpoint:
+
+```sh
+uv run --locked --extra train --extra serve learned-retrieval-policy replay --output runs/fixture
+```
+
+Use a new directory for each run. `manifest.json` freezes the dataset, split, corpus and model identities, code and prompt hashes, budget, calibration and scoring protocol. `traces.jsonl` records each case and policy without raw text. `report.json` and `report.md` compare always-stop, fixed-depth (retrieve once then stop), joint coverage and Transformer. The eight-question museum fixture uses a deterministic simulated extractor; it checks control flow, not model quality.
+
+For real data, prepare a local derivative of [HotpotQA](https://hotpotqa.github.io/) (Yang et al., 2018; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) from the [pinned distractor validation split](https://huggingface.co/datasets/hotpotqa/hotpot_qa/tree/1908d6afbbead072334abe2965f91bd2709910ab). The preparation command joins sentences, retains answers and supporting titles, and selects eight bridge and eight comparison questions with disjoint title sets. The first four of each family form local development, the rest local test. Both search the same 160-passage corpus. This is not the official test set.
+
+```sh
+uv run --locked --extra hotpot learned-retrieval-policy prepare-hotpot
+# Export DSPY_MODEL and the relevant provider settings first.
+uv run --locked --extra train --extra serve --extra retrieval --extra dspy \
+  learned-retrieval-policy replay --hotpot runs/hotpot-v1.json --split dev \
+  --embedder fastembed --output runs/hotpot-dev
+```
+
+`--checkpoint` selects existing weights. `--cached` primes an in-memory generator cache before timing, then disallows misses; priming makes real calls. Cached token counts represent uncached equivalents. `--usd-per-million-tokens` sets a blended estimated rate (default zero for local inference, excluding hardware and power). Unreported usage is flagged. Never compare cached latencies to uncached ones.
+
+The [frozen protocol](src/learned_retrieval_policy/experiments/protocol.json) requires mean answer F1 within 0.02 of always-stop and at least 10% fewer searches than fixed-depth. Abstentions and failures score zero. EM/F1 compare the full answer without citation markers to the short reference; verbosity can reduce both. Citation support measures the fraction of citations pointing to annotated titles, separately from the generator's quote and entailment checks. Each selected HotpotQA question has two supporting titles: the current rank-one generation contract caps final support recall at 50%. The report also measures retained-pool recall, action counts, termination reasons, token usage, latency and paired differences by family. Development and simulated runs cannot qualify a policy for promotion.
+
+First local development run (8 questions, BGE-small, primed cache, `qwen3-4b-synth` via Ollama): every policy scored 0% EM and ≤1.9% F1. The bottleneck is generation, not the policy. The 4B model often returned one claim instead of the required two, which the parser rejects (`invalid_output`). Two-hop bridge answers also rarely fit within one passage. Retained-pool recall was 87.5%. Fixed-depth also hit `no_new_evidence` twice. Local test-split questions have not been run.
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:
