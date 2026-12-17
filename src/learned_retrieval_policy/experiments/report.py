@@ -1,5 +1,6 @@
 import json
 from math import comb
+from pathlib import Path
 
 import numpy as np
 
@@ -35,6 +36,13 @@ def mcnemar(a: list[int], b: list[int]) -> float:
     return min(1.0, 2 * tail)
 
 
+def _mcnemar_or_none(a, b) -> float | None:
+    """McNemar needs 0/1 outcomes; draw-averaged EM is not, so it gets no p-value."""
+    if all(float(x).is_integer() for x in (*a, *b)):
+        return mcnemar([int(x) for x in a], [int(x) for x in b])
+    return None
+
+
 def bootstrap(diffs: np.ndarray, resamples: int, seed: int, interval: float) -> list[float]:
     rng = np.random.default_rng(seed)
     means = diffs[rng.integers(0, len(diffs), (resamples, len(diffs)))].mean(axis=1)
@@ -58,7 +66,7 @@ def compare(rows, protocol):
                 stats.get("bootstrap_seed", 0),
                 stats.get("interval", 0.95),
             ),
-            "em_mcnemar_p": mcnemar(
+            "em_mcnemar_p": _mcnemar_or_none(
                 [group[k]["metrics"]["em"] for k in keys],
                 [baseline[k]["metrics"]["em"] for k in keys],
             ),
@@ -183,17 +191,61 @@ def write_report(output, rows, manifest):
     return text
 
 
-def compare_runs(baseline_dir, candidate_dir, output=None):
-    """Pair two replay runs of the same policy that differ only in instructions."""
-    runs = {}
-    for label, directory in (("baseline", baseline_dir), ("optimized", candidate_dir)):
-        manifest = json.loads((directory / "manifest.json").read_text())
+def _load_arm(directories):
+    """One or more replay runs of one instruction set; each is an independent draw."""
+    if isinstance(directories, Path):
+        directories = [directories]
+    manifests, draws = [], []
+    for directory in directories:
+        manifests.append(json.loads((directory / "manifest.json").read_text()))
         rows = [json.loads(line) for line in (directory / "traces.jsonl").read_text().splitlines()]
-        runs[label] = (
-            manifest,
-            [{**r, "policy_id": label} for r in rows if r["policy_id"] == "always-stop"],
+        draws.append({r["id"]: r for r in rows if r["policy_id"] == "always-stop"})
+    if len({m.get("draw", 0) for m in manifests}) != len(manifests):
+        raise ValueError("Each run of an arm must be a distinct draw")
+    if len({json.dumps(m.get("instructions"), sort_keys=True) for m in manifests}) != 1:
+        raise ValueError("Runs of one arm use different instructions")
+    if any(d.keys() != draws[0].keys() for d in draws):
+        raise ValueError("Draws cover different questions")
+    return manifests, draws
+
+
+def _average(draws, label):
+    """Average each question's metrics over draws: one row per question."""
+    if len(draws) == 1:
+        return [{**row, "policy_id": label} for row in draws[0].values()]
+    rows = []
+    for key, first in draws[0].items():
+        metrics = {
+            m: sum(d[key]["metrics"][m] for d in draws) / len(draws)
+            for m in first["metrics"]
+            if all(d[key]["metrics"][m] is not None for d in draws)
+        }
+        for m in first["metrics"]:
+            metrics.setdefault(m, None)
+        termination = [d[key]["termination_reason"] for d in draws]
+        rows.append(
+            {
+                **first,
+                "policy_id": label,
+                "metrics": metrics,
+                "termination_reason": termination[0] if len(set(termination)) == 1 else "mixed",
+                "forced_stop": None,
+            }
         )
-    (base, rows_a), (cand, rows_b) = runs["baseline"], runs["optimized"]
+    return rows
+
+
+def _instability(draws):
+    """Share of questions whose F1 differs between draws of the same instructions."""
+    if len(draws) < 2:
+        return None
+    return sum(len({d[k]["metrics"]["f1"] for d in draws}) > 1 for k in draws[0]) / len(draws[0])
+
+
+def compare_runs(baseline_dirs, candidate_dirs, output=None):
+    """Pair instruction sets by question, averaging each question over independent draws."""
+    base, base_draws = _load_arm(baseline_dirs)
+    cand, cand_draws = _load_arm(candidate_dirs)
     fields = (
         "dataset",
         "split",
@@ -202,59 +254,97 @@ def compare_runs(baseline_dir, candidate_dir, output=None):
         "corpus_embeddings_sha256",
         "cases_sha256",
     )
-    if (
-        any(base[f] != cand[f] for f in fields)
-        or base["protocol"]["version"] != cand["protocol"]["version"]
-    ):
-        raise ValueError("Runs differ in more than their instructions")
-    if base.get("instructions") == cand.get("instructions"):
+    reference = base[0]
+    for m in base + cand:
+        if (
+            any(m[f] != reference[f] for f in fields)
+            or m["protocol"]["version"] != reference["protocol"]["version"]
+        ):
+            raise ValueError("Runs differ in more than their instructions and draw")
+    if base[0].get("instructions") == cand[0].get("instructions"):
         raise ValueError("Runs use the same instructions")
-    protocol = base["protocol"]
-    spec = {
-        "policies": ["baseline", "optimized"],
-        "reference": "baseline",
-        **{k: protocol[k] for k in ("statistics",) if k in protocol},
-    }
+    protocol = reference["protocol"]
+    required = protocol.get("draws", 1)
+    if "candidate_instructions_sha256" in protocol and (
+        base[0].get("instructions") is not None
+        or (cand[0].get("instructions") or {}).get("sha256")
+        != protocol["candidate_instructions_sha256"]
+    ):
+        raise ValueError("Arms do not match the protocol's baseline and fixed candidate")
+    spec = {"policies": ["baseline", "optimized"], "reference": "baseline"}
+    if "statistics" in protocol:
+        spec["statistics"] = protocol["statistics"]
+    rows_a, rows_b = _average(base_draws, "baseline"), _average(cand_draws, "optimized")
     result = compare(rows_a + rows_b, spec)
     a, b = result["summary"]["baseline"], result["summary"]["optimized"]
     test = result["tests_vs_reference"]["optimized"]
+    stats = protocol.get("statistics", {})
+    em = np.array(
+        [y["metrics"]["em"] - x["metrics"]["em"] for x, y in zip(rows_a, rows_b, strict=True)]
+    )
+    if test["em_mcnemar_p"] is None:
+        test.pop("em_mcnemar_p")  # undefined for per-question averages; use the EM bootstrap
+    test["em_delta"] = float(em.mean())
+    test["em_delta_ci"] = bootstrap(
+        em,
+        stats.get("bootstrap_resamples", 10000),
+        stats.get("bootstrap_seed", 0),
+        stats.get("interval", 0.95),
+    )
     support_drop = (a["citation_support"] or 0) - (b["citation_support"] or 0)
-    gate = protocol.get("gate")
+    complete = len(base_draws) == len(cand_draws) == required
     result.update(
-        split=base["split"],
-        instructions={"baseline": base.get("instructions"), "optimized": cand.get("instructions")},
+        split=reference["split"],
+        protocol=protocol["version"],
+        draws={"baseline": len(base_draws), "optimized": len(cand_draws), "required": required},
+        instability={"baseline": _instability(base_draws), "optimized": _instability(cand_draws)},
+        instructions={
+            "baseline": base[0].get("instructions"),
+            "optimized": cand[0].get("instructions"),
+        },
         support_drop=support_drop,
-        passes_gate=bool(gate) and test["f1_delta_ci"][0] > 0 and support_drop <= 0.02,
-        decides=base["split"] == "test",
+        passes_gate=bool(protocol.get("gate"))
+        and complete
+        and test["f1_delta_ci"][0] > 0
+        and support_drop <= 0.02,
+        decides=reference["split"] == "test" and complete,
     )
     if output is not None:
         output.mkdir(parents=True, exist_ok=True)
         (output / "comparison.json").write_text(json.dumps(result, indent=2, allow_nan=False))
     low, high = test["f1_delta_ci"]
+    elow, ehigh = test["em_delta_ci"]
+    unstable = result["instability"]
     return (
         "\n".join(
             [
-                f"# Instructions: baseline vs optimized · {base['dataset']} / {base['split']} · n={a['n']}",
+                (
+                    f"# Instructions: baseline vs optimized · {reference['dataset']} / "
+                    f"{reference['split']} · n={a['n']} · draws {len(base_draws)}+{len(cand_draws)}"
+                ),
                 "",
                 "| Set | EM | F1 | Answered | Cited support | Tokens | USD |",
                 "|---|---:|---:|---:|---:|---:|---:|",
                 *(
                     f"| {k} | {d['em']:.1%} | {d['f1']:.1%} | {d['answered']:.1%} | "
-                    f"{_pct(d['citation_support'])} | {d['known_tokens']} | {d['reported_cost_usd']:.4f} |"
+                    f"{_pct(d['citation_support'])} | {d['known_tokens']:.0f} | "
+                    f"{d['reported_cost_usd']:.4f} |"
                     for k, d in (("baseline", a), ("optimized", b))
                 ),
                 "",
                 (
-                    f"ΔF1 {test['f1_delta']:+.3f} [{low:+.3f}, {high:+.3f}], EM McNemar p "
-                    f"{test['em_mcnemar_p']:.3f}, cited-support change {-support_drop:+.3f}."
+                    f"ΔF1 {test['f1_delta']:+.3f} [{low:+.3f}, {high:+.3f}], "
+                    f"ΔEM {test['em_delta']:+.3f} [{elow:+.3f}, {ehigh:+.3f}], "
+                    f"cited-support change {-support_drop:+.3f}."
                 ),
-                f"Gate (test only): {'passed' if result['passes_gate'] else 'not passed'}"
-                + ("" if result["decides"] else " — diagnostic split, cannot promote."),
-                "",
-                "Termination: baseline "
-                + ", ".join(f"{k} {v}" for k, v in a["termination"].items()),
-                "Termination: optimized "
-                + ", ".join(f"{k} {v}" for k, v in b["termination"].items()),
+                (
+                    "Questions whose F1 differs across draws: "
+                    + ", ".join(f"{k} {v:.1%}" for k, v in unstable.items() if v is not None)
+                    if any(v is not None for v in unstable.values())
+                    else "Single draw per arm."
+                ),
+                f"Gate: {'passed' if result['passes_gate'] else 'not passed'}"
+                + ("" if result["decides"] else " — diagnostic, cannot promote."),
             ]
         )
         + "\n"

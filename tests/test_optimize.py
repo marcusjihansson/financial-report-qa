@@ -119,21 +119,31 @@ class OptimizeTests(unittest.TestCase):
         tuned = Cache(DSPyProvider(optimize.TASK_MODEL, instructions=overrides)).prompt_sha256
         self.assertNotEqual(base, tuned)
 
-    def test_compare_runs_requires_matched_runs(self):
-        def run(root, name, instructions, f1s):
+    def test_draws_get_separate_cache_entries(self):
+        with TemporaryDirectory() as root:
+            first = Cache(Scripted(), Path(root) / "c.sqlite")
+            second = Cache(Scripted(), Path(root) / "c.sqlite", draw=1)
+            self.assertNotEqual(
+                first.key("GroundedAnswer", {"q": 1}), second.key("GroundedAnswer", {"q": 1})
+            )
+
+    def test_compare_runs_averages_draws_and_checks_arms(self):
+        def run(root, name, instructions, f1s, draw=0, protocol=None):
             directory = Path(root) / name
             directory.mkdir()
             manifest = {
                 "dataset": "d",
-                "split": "dev",
+                "split": "test",
                 "context": "top_k",
                 "generator": "g",
                 "corpus_embeddings_sha256": "e",
                 "cases_sha256": "c",
+                "draw": draw,
                 "instructions": instructions,
-                "protocol": {
+                "protocol": protocol
+                or {
                     "version": "answer-v3",
-                    "gate": {},
+                    "gate": {"f1": "x"},
                     "statistics": {
                         "bootstrap_resamples": 100,
                         "bootstrap_seed": 0,
@@ -147,13 +157,13 @@ class OptimizeTests(unittest.TestCase):
                     "id": str(i),
                     "family": "bridge",
                     "policy_id": "always-stop",
-                    "termination_reason": "stop",
+                    "termination_reason": "stop" if f else "quote_mismatch",
                     "forced_stop": None,
                     "steps": [],
                     "metrics": {
                         "em": int(f),
                         "f1": f,
-                        "answered": 1,
+                        "answered": int(f > 0),
                         "support_recall": 1,
                         "pool_recall": 1,
                         "searches": 1,
@@ -176,7 +186,37 @@ class OptimizeTests(unittest.TestCase):
             text = compare_runs(a, b, Path(root) / "out")
             result = json.loads((Path(root) / "out/comparison.json").read_text())
             self.assertEqual(result["tests_vs_reference"]["optimized"]["f1_delta"], 1.0)
-            self.assertFalse(result["decides"])
-            self.assertIn("cannot promote", text)
+            self.assertTrue(result["decides"] and result["passes_gate"])
+            self.assertIn("Single draw", text)
             with self.assertRaises(ValueError):
                 compare_runs(a, run(root, "c", None, [1.0] * 10))
+
+            v4 = {
+                "version": "answer-v4",
+                "draws": 2,
+                "gate": {"f1": "x"},
+                "candidate_instructions_sha256": "x",
+                "statistics": {"bootstrap_resamples": 100, "bootstrap_seed": 0, "interval": 0.95},
+            }
+            base = [run(root, f"b{d}", None, [0.0] * 10, d, v4) for d in (0, 1)]
+            cand = [
+                run(root, "c0", {"sha256": "x"}, [1.0] * 10, 0, v4),
+                run(root, "c1", {"sha256": "x"}, [0.0] * 5 + [1.0] * 5, 1, v4),
+            ]
+            text = compare_runs(base, cand, Path(root) / "v4")
+            result = json.loads((Path(root) / "v4/comparison.json").read_text())
+            test = result["tests_vs_reference"]["optimized"]
+            self.assertAlmostEqual(test["f1_delta"], 0.75)
+            self.assertNotIn("em_mcnemar_p", test)
+            self.assertEqual(result["instability"], {"baseline": 0.0, "optimized": 0.5})
+            self.assertTrue(result["passes_gate"])
+            self.assertIn("optimized 50.0%", text)
+            # Incomplete draws cannot decide; repeated draws and a wrong candidate are rejected.
+            compare_runs(base, cand[:1], Path(root) / "partial")
+            partial = json.loads((Path(root) / "partial/comparison.json").read_text())
+            self.assertFalse(partial["decides"] or partial["passes_gate"])
+            with self.assertRaisesRegex(ValueError, "distinct draw"):
+                compare_runs(base, [cand[0], cand[0]])
+            wrong = run(root, "w", {"sha256": "y"}, [1.0] * 10, 0, v4)
+            with self.assertRaisesRegex(ValueError, "fixed candidate"):
+                compare_runs(base, [wrong])

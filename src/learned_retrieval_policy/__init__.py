@@ -21,7 +21,7 @@ def main() -> None:
     prepare.add_argument("--output", type=Path)
     compare = commands.add_parser("replay", help="compare bounded answer policies")
     compare.add_argument("--output", type=Path, required=True)
-    compare.add_argument("--protocol", choices=("v1", "v2", "v3"), default="v2")
+    compare.add_argument("--protocol", choices=("v1", "v2", "v3", "v4"), default="v2")
     compare.add_argument("--instructions", type=Path, help="optimized prompt set (JSON)")
     compare.add_argument("--context", choices=("top_k", "rank_one"), help="ablation override")
     compare.add_argument("--checkpoint", type=Path)
@@ -33,11 +33,12 @@ def main() -> None:
     compare.add_argument("--cache-dir", type=Path, help="persist responses and corpus vectors")
     compare.add_argument("--max-usd", type=float, help="abort priming at this real spend")
     compare.add_argument("--workers", type=int, default=1)
+    compare.add_argument("--draw", type=int, default=0, help="independent repeat index")
     compare.add_argument("--usd-per-million-tokens", type=float, default=0)
 
     paired = commands.add_parser("compare-instructions", help="pair baseline and optimized runs")
-    paired.add_argument("--baseline", type=Path, required=True)
-    paired.add_argument("--candidate", type=Path, required=True)
+    paired.add_argument("--baseline", type=Path, nargs="+", required=True, help="one run per draw")
+    paired.add_argument("--candidate", type=Path, nargs="+", required=True)
     paired.add_argument("--output", type=Path)
 
     optimize = commands.add_parser("optimize", help="GEPA instruction optimization (Phase 10)")
@@ -111,6 +112,7 @@ def main() -> None:
                 max_usd=args.max_usd,
                 workers=max(1, args.workers),
                 instructions_path=args.instructions,
+                draw=args.draw,
             )
         )
         return

@@ -32,7 +32,12 @@ from .datasets import SUBSETS, FixtureProvider, fixture
 from .metrics import measure
 from .report import write_report
 
-PROTOCOL_FILES = {"v1": "protocol.json", "v2": "protocol-v2.json", "v3": "protocol-v3.json"}
+PROTOCOL_FILES = {
+    "v1": "protocol.json",
+    "v2": "protocol-v2.json",
+    "v3": "protocol-v3.json",
+    "v4": "protocol-v4.json",
+}
 
 
 def load_protocol(name: str) -> dict:
@@ -79,13 +84,17 @@ class Cache:
     cached calls report uncached equivalents. Failures are memoized for this run only.
     """
 
-    def __init__(self, provider, path: Path | None = None, max_usd: float | None = None):
+    def __init__(
+        self, provider, path: Path | None = None, max_usd: float | None = None, draw: int = 0
+    ):
         self.provider = provider
         self.model = provider.model
         self.simulated = provider.simulated
         self.path = path
         self.max_usd = max_usd
         self.lock = Lock()
+        # Draw k > 0 is an independent sample of the same calls: its own cache entries.
+        self.draw = draw
         self.frozen = False
         self.values = {}
         self.failures = {}
@@ -108,12 +117,18 @@ class Cache:
                 entry = json.loads(line)
                 self.values[entry["key"]] = (entry["output"], entry["usage"])
 
-    def predict(self, program, **inputs):
-        key = sha256(
+    def key(self, program, inputs) -> str:
+        return sha256(
             json.dumps(
-                [self.model, self.prompt_sha256, program, inputs], sort_keys=True, default=_plain
+                [self.model, self.prompt_sha256, program, inputs]
+                + ([{"draw": self.draw}] if self.draw else []),
+                sort_keys=True,
+                default=_plain,
             ).encode()
         ).hexdigest()
+
+    def predict(self, program, **inputs):
+        key = self.key(program, inputs)
         with self.lock:
             hit = self.values.get(key)
             failure = self.failures.get(key)
@@ -184,6 +199,7 @@ def replay(
     max_usd: float | None = None,
     workers: int = 1,
     instructions_path: Path | None = None,
+    draw: int = 0,
 ):
     if not math.isfinite(rate) or rate < 0:
         raise ValueError("A finite nonnegative token rate is required")
@@ -220,7 +236,7 @@ def replay(
             if cache_dir
             else None
         )
-        cache = provider = Cache(provider, path, max_usd)
+        cache = provider = Cache(provider, path, max_usd, draw)
     output.mkdir(parents=True, exist_ok=False)
     torch.set_num_threads(1)
     with TemporaryDirectory() as tmp:
@@ -292,6 +308,7 @@ def replay(
         "search": "dense",
         "reranker": "heuristic",
         "workers": workers,
+        "draw": draw,
         "versions": {p: _version(p) for p in ("torch", "dspy", "litellm", "fastembed", "numpy")},
         "code_sha256": {
             name: sha256(files("learned_retrieval_policy").joinpath(name).read_bytes()).hexdigest()

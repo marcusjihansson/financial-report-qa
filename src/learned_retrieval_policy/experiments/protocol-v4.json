@@ -1,0 +1,86 @@
+{
+  "version": "answer-v4",
+  "frozen": "2026-12-18, after protocol v3 selected the baseline on dev and before any test run of Phase 10",
+  "why": "Protocol v3 selected the baseline instructions on dev (results/phase10/README.md, commit cdaae95). Diagnostics after that selection showed identical prompts change the outcome of 13-14 of 100 dev questions between runs (temperature 0 is not deterministic across OpenRouter providers), so a single run per arm cannot resolve an effect of a few F1 points. v4 replaces single-run dev selection with a fixed candidate and repeated draws on test. v3's outcome stays on record.",
+  "question": "Do GEPA-optimized DecomposeQuery and GroundedAnswer instructions improve grounded short-answer F1 under the always-stop pipeline?",
+  "dataset": "hotpot-v2",
+  "subset_sha256": "0ded8a8db5db5903005b0e20c29022e48947a974994497fc1c613fbfbfacf395",
+  "hotpot_revision": "1908d6afbbead072334abe2965f91bd2709910ab",
+  "hotpot_parquet_sha256": "c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6",
+  "primary": "mean normalized token F1 of the short answer, zero for abstentions and failures",
+  "reference": "always-stop",
+  "policies": [
+    "always-stop"
+  ],
+  "baseline": "signature docstrings at the commit freezing this file, rendered by DSPy 3.5.0. Dev parity against protocol v2 (DSPy 2.6.27): paired delta F1 +0.015 [-0.050, +0.082]. v2 numbers are not reused as the baseline.",
+  "candidate": "GEPA's own selection (candidate 8, best validation aggregate): results/phase10/instructions.json, both DecomposeQuery and GroundedAnswer. No further dev selection; dev is not run again.",
+  "candidate_instructions_sha256": "735d585f56dd6184e1af8f4eb57480e3f24a051ed63a4ed98aee5f3f770c5779",
+  "draws": 3,
+  "comparison": "baseline vs candidate on the 300 test questions, 3 independent draws per arm (replay --draw 0,1,2: separate response-cache entries, otherwise identical settings). Each question's metrics are averaged over its 3 draws per arm, then paired by question.",
+  "gate": {
+    "f1": "paired 95% bootstrap interval of the draw-averaged F1 difference (candidate minus baseline) lies entirely above zero",
+    "cited_support": "share of citations pointing to annotated supporting titles falls by at most 0.02",
+    "decision": "Adopt the candidate only if both hold. Run once; no reruns, no other candidate."
+  },
+  "optimizer": {
+    "method": "dspy.GEPA (DSPy 3.5.0)",
+    "targets": [
+      "DecomposeQuery",
+      "GroundedAnswer"
+    ],
+    "frozen": [
+      "VerifyEvidence",
+      "ReformulateQuery",
+      "quote and citation checks",
+      "dense retrieval",
+      "decoding and routing"
+    ],
+    "program": "always-stop path: plan, dense top three for the question (precomputed, identical to the controller on 94/94 dev questions reaching search), grounded answer, verification; budget 5 LM calls and 4096 completion tokens",
+    "trainset": "450 of the 600 Phase 8 training questions (HotpotQA train shard 0, disjoint from hotpot-v2 by ID, question text and context titles)",
+    "valset": "the other 150 training questions: the lowest SHA-256 of the question ID",
+    "metric": "short-answer F1 with text feedback from the recorded termination reason, the reference answer and which context passages hold the supporting titles",
+    "max_metric_calls": 2000,
+    "reflection_lm": "openrouter/deepseek/deepseek-v4-flash-0731, temperature 1.0, max_tokens 16000",
+    "settings": {
+      "reflection_minibatch_size": 3,
+      "candidate_selection_strategy": "pareto",
+      "component_selector": "round_robin",
+      "use_merge": true,
+      "seed": 0
+    },
+    "execution": "Modal CPU container built from uv.lock; local smoke run first"
+  },
+  "test": "Run once: 3 draws of the baseline and 3 of the candidate on the 300 test questions. Also report the share of questions whose F1 differs across draws of each arm.",
+  "context": "top_k",
+  "context_size": 3,
+  "pool_size": 10,
+  "budget": {
+    "policy_calls": 3,
+    "lm_calls": 5,
+    "completion_tokens": 4096,
+    "timeout_seconds": 90,
+    "rerank_seconds": 3
+  },
+  "generator": "openrouter/google/gemma-4-31b-it",
+  "decoding": {
+    "temperature": 0,
+    "seed": 0,
+    "response_format": "json_object",
+    "routing": "provider.require_parameters, sent per call"
+  },
+  "embedding": "BAAI/bge-small-en-v1.5",
+  "search": "dense",
+  "calibration": "Platt mapping as in protocol v2 (unused by always-stop decisions)",
+  "transformer_checkpoint": "synthetic-v1, seed 42, 12 epochs (unused: policy track closed)",
+  "cache": "responses cached by exact input, prompt-file hash, DSPy version, instruction overrides and draw index; a primed pass precedes the scored pass",
+  "statistics": {
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 0,
+    "interval": 0.95,
+    "em_test": "paired bootstrap of the draw-averaged EM difference (McNemar does not apply to averages)"
+  },
+  "spend_cap_usd": 12,
+  "minimum_paired_f1_delta": -0.02,
+  "cost_reference": "always-stop",
+  "maximum_relative_mean_search_calls": 1.0
+}
