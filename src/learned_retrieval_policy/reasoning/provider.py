@@ -48,16 +48,20 @@ class DSPyProvider:
             raise Abstain("dspy_unavailable") from exc
 
         options = {"api_base": self.api_base} if self.api_base else {}
+        config = {}
         if self.model.startswith("openrouter/"):
             # Deterministic decoding where the serving provider honours a seed.
             options["seed"] = 0
             # Route only to providers that honour every requested parameter, including JSON
             # mode. Without this, some providers ignored JSON mode and broke parsing.
-            options["extra_body"] = {"provider": {"require_parameters": True}}
+            # Sent per call: `provider` is also a dspy.LM constructor argument, where it would
+            # be silently consumed, and `extra_body` forces DSPy 3.5 onto optional LiteLLM.
+            routing = {"require_parameters": True}
             if self.max_price:
-                options["extra_body"]["provider"]["max_price"] = dict(
+                routing["max_price"] = dict(
                     zip(("prompt", "completion"), self.max_price, strict=True)
                 )
+            config["provider"] = routing
         lm = signatures.TracedLM(
             self.model,
             cache=False,
@@ -70,7 +74,7 @@ class DSPyProvider:
         with dspy.context(
             lm=lm, adapter=signatures.SingleCallJSON(), disable_history=True, track_usage=True
         ):
-            prediction = dspy.Predict(getattr(signatures, program))(**inputs)
+            prediction = dspy.Predict(getattr(signatures, program))(**inputs, config=config)
         usage = dict((prediction.get_lm_usage() or {}).get(self.model, {}))
         usage.update(lm.served or {})
         return prediction.toDict(), usage

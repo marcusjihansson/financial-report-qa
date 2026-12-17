@@ -78,9 +78,13 @@ class Cache:
         self.real_calls = 0
         self.capped = False
         # Prompts live in the signature docstrings: any edit invalidates cached responses.
-        self.prompt_sha256 = sha256(
-            files("learned_retrieval_policy").joinpath("reasoning/signatures.py").read_bytes()
-        ).hexdigest()
+        # DSPy 3 also renders prompts differently, so its version joins the key; DSPy 2
+        # keys are unchanged, keeping the frozen protocol-v2 caches reproducible.
+        prompt = files("learned_retrieval_policy").joinpath("reasoning/signatures.py").read_bytes()
+        renderer = _version("dspy") or ""
+        if not renderer.startswith("2."):
+            prompt += f"\ndspy=={renderer}".encode()
+        self.prompt_sha256 = sha256(prompt).hexdigest()
         if path is not None and path.is_file():
             for line in path.read_text().splitlines():
                 entry = json.loads(line)

@@ -6,25 +6,37 @@ from .verify import Claim
 
 
 class TracedLM(dspy.LM):
-    """Record the serving model and provider without enabling DSPy history."""
+    """Record the serving provider, model and reported cost without enabling DSPy history.
+
+    DSPy history would also copy prompts into a process-wide log. DSPy 3.5 prices calls
+    from its own metadata (often unknown); OpenRouter reports the billed cost in the
+    raw response, which is kept here.
+    """
 
     served: dict | None = None
 
-    def forward(self, *args, **kwargs):
-        response = super().forward(*args, **kwargs)
+    def __call__(self, prompt=None, *, cache=None, rollout_id=None, **options):
+        from dspy.clients.execution import execute, finalize, prepare
+
+        call = prepare(self, prompt, options, cache=cache, rollout_id=rollout_id)
+        result = execute(self, call)
+        raw = (result.responses[0].provider_data or {}) if len(result.responses) == 1 else {}
+        reported = (raw.get("usage") or {}).get("cost")
         self.served = {
-            "served_by": getattr(response, "provider", None),
-            "response_model": getattr(response, "model", None),
+            "served_by": raw.get("provider"),
+            "response_model": result.response_model or raw.get("model"),
+            "cost": reported if reported is not None else result.cost,
         }
-        return response
+        return finalize(self, call, result)
 
 
 class SingleCallJSON(dspy.JSONAdapter):
-    """Request JSON mode once. No DSPy second completion on parse failure."""
+    """JSON mode, one completion. DSPy 3.5's JSONAdapter never makes a second call on
+    a parse failure, but it would switch to a strict schema; protocol v2 froze JSON mode.
+    """
 
-    def __call__(self, lm, lm_kwargs, signature, demos, inputs):
-        lm_kwargs = {**lm_kwargs, "response_format": {"type": "json_object"}}
-        return dspy.Adapter.__call__(self, lm, lm_kwargs, signature, demos, inputs)
+    def _prepare_response_format(self, lm, lm_kwargs, signature):
+        lm_kwargs["response_format"] = {"type": "json_object"}
 
 
 class DecomposeQuery(dspy.Signature):

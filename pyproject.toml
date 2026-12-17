@@ -50,7 +50,7 @@ app = [
     "uvicorn>=0.32,<1",
 ]
 dspy = [
-    "dspy>=2.6,<3",
+    "dspy>=3.5,<4",
 ]
 hotpot = [
     "huggingface-hub>=0.26,<3",
