@@ -1,0 +1,497 @@
+{
+  "dataset": "hotpot-first-v1",
+  "lambda": 0.1,
+  "label_hashes": {
+    "train": "2e89f4dda7012fda7c406d08605a59140a3a9474197191dea7490109c2418ca5",
+    "dev": "062f4239d8d270ebcc4662d1b7d0bfec7e952126b2b5f4b731ebfa919f636e74"
+  },
+  "counts": {
+    "train": {
+      "stop": 386,
+      "rerank": 6,
+      "retrieve": 8
+    },
+    "dev": {
+      "stop": 71,
+      "retrieve": 5,
+      "rerank": 3
+    },
+    "calibration": {
+      "stop": 97,
+      "rerank": 1,
+      "retrieve": 3
+    }
+  },
+  "versions": {
+    "torch": "2.15.0+cpu",
+    "sklearn": "1.9.1",
+    "numpy": "2.4.6"
+  },
+  "always-stop": {
+    "regret": 0.0741279450690568,
+    "gain_vs_stop": 0.0,
+    "paired_ci": [
+      0.0,
+      0.0
+    ],
+    "accuracy": 0.8987341772151899,
+    "actions": {
+      "stop": 79
+    },
+    "wins": 0,
+    "losses": 0
+  },
+  "models": {
+    "logistic": {
+      "runs": [
+        {
+          "regret": 0.07665959063867704,
+          "gain_vs_stop": -0.0025316455696202528,
+          "paired_ci": [
+            -0.006329113924050631,
+            0.0
+          ],
+          "accuracy": 0.8481012658227848,
+          "actions": {
+            "rerank": 2,
+            "stop": 75,
+            "retrieve": 2
+          },
+          "wins": 0,
+          "losses": 2,
+          "nll": 0.6921166181564331,
+          "calibrated_nll": 0.5968306064605713,
+          "seed": 42,
+          "temperature": 0.5,
+          "fit_seconds": 0.005593827008851804
+        },
+        {
+          "regret": 0.07665959063867704,
+          "gain_vs_stop": -0.0025316455696202528,
+          "paired_ci": [
+            -0.006329113924050631,
+            0.0
+          ],
+          "accuracy": 0.8481012658227848,
+          "actions": {
+            "rerank": 2,
+            "stop": 75,
+            "retrieve": 2
+          },
+          "wins": 0,
+          "losses": 2,
+          "nll": 0.6921166181564331,
+          "calibrated_nll": 0.5968306064605713,
+          "seed": 43,
+          "temperature": 0.5,
+          "fit_seconds": 0.00503330300853122
+        },
+        {
+          "regret": 0.07665959063867704,
+          "gain_vs_stop": -0.0025316455696202528,
+          "paired_ci": [
+            -0.006329113924050631,
+            0.0
+          ],
+          "accuracy": 0.8481012658227848,
+          "actions": {
+            "rerank": 2,
+            "stop": 75,
+            "retrieve": 2
+          },
+          "wins": 0,
+          "losses": 2,
+          "nll": 0.6921166181564331,
+          "calibrated_nll": 0.5968306064605713,
+          "seed": 44,
+          "temperature": 0.5,
+          "fit_seconds": 0.004683305000071414
+        },
+        {
+          "regret": 0.07665959063867704,
+          "gain_vs_stop": -0.0025316455696202528,
+          "paired_ci": [
+            -0.006329113924050631,
+            0.0
+          ],
+          "accuracy": 0.8481012658227848,
+          "actions": {
+            "rerank": 2,
+            "stop": 75,
+            "retrieve": 2
+          },
+          "wins": 0,
+          "losses": 2,
+          "nll": 0.6921166181564331,
+          "calibrated_nll": 0.5968306064605713,
+          "seed": 45,
+          "temperature": 0.5,
+          "fit_seconds": 0.004740673000924289
+        },
+        {
+          "regret": 0.07665959063867704,
+          "gain_vs_stop": -0.0025316455696202528,
+          "paired_ci": [
+            -0.006329113924050631,
+            0.0
+          ],
+          "accuracy": 0.8481012658227848,
+          "actions": {
+            "rerank": 2,
+            "stop": 75,
+            "retrieve": 2
+          },
+          "wins": 0,
+          "losses": 2,
+          "nll": 0.6921166181564331,
+          "calibrated_nll": 0.5968306064605713,
+          "seed": 46,
+          "temperature": 0.5,
+          "fit_seconds": 0.00467936800851021
+        }
+      ],
+      "regret": 0.07665959063867704,
+      "gain_vs_stop": -0.0025316455696202528,
+      "nll": 0.6921166181564331,
+      "calibrated_nll": 0.5968306064605713,
+      "fit_seconds": 0.004946095205377787
+    },
+    "boosted": {
+      "runs": [
+        {
+          "regret": 0.0741279450690568,
+          "gain_vs_stop": 0.0,
+          "paired_ci": [
+            0.0,
+            0.0
+          ],
+          "accuracy": 0.8860759493670886,
+          "actions": {
+            "stop": 78,
+            "rerank": 1
+          },
+          "wins": 0,
+          "losses": 0,
+          "nll": 0.6924752593040466,
+          "calibrated_nll": 0.5927755236625671,
+          "seed": 42,
+          "temperature": 0.5,
+          "fit_seconds": 0.2745305899879895
+        },
+        {
+          "regret": 0.0741279450690568,
+          "gain_vs_stop": 0.0,
+          "paired_ci": [
+            0.0,
+            0.0
+          ],
+          "accuracy": 0.8860759493670886,
+          "actions": {
+            "stop": 78,
+            "rerank": 1
+          },
+          "wins": 0,
+          "losses": 0,
+          "nll": 0.6957508325576782,
+          "calibrated_nll": 0.5983348488807678,
+          "seed": 43,
+          "temperature": 0.5,
+          "fit_seconds": 0.27557016401260626
+        },
+        {
+          "regret": 0.0741279450690568,
+          "gain_vs_stop": 0.0,
+          "paired_ci": [
+            0.0,
+            0.0
+          ],
+          "accuracy": 0.8987341772151899,
+          "actions": {
+            "stop": 79
+          },
+          "wins": 0,
+          "losses": 0,
+          "nll": 0.6900790333747864,
+          "calibrated_nll": 0.5851842164993286,
+          "seed": 44,
+          "temperature": 0.5,
+          "fit_seconds": 0.2821816649957327
+        },
+        {
+          "regret": 0.0741279450690568,
+          "gain_vs_stop": 0.0,
+          "paired_ci": [
+            0.0,
+            0.0
+          ],
+          "accuracy": 0.8987341772151899,
+          "actions": {
+            "stop": 79
+          },
+          "wins": 0,
+          "losses": 0,
+          "nll": 0.6923918724060059,
+          "calibrated_nll": 0.5903486013412476,
+          "seed": 45,
+          "temperature": 0.5,
+          "fit_seconds": 0.29661653299990576
+        },
+        {
+          "regret": 0.0741279450690568,
+          "gain_vs_stop": 0.0,
+          "paired_ci": [
+            0.0,
+            0.0
+          ],
+          "accuracy": 0.8860759493670886,
+          "actions": {
+            "stop": 78,
+            "rerank": 1
+          },
+          "wins": 0,
+          "losses": 0,
+          "nll": 0.6948450803756714,
+          "calibrated_nll": 0.5938007235527039,
+          "seed": 46,
+          "temperature": 0.5,
+          "fit_seconds": 0.2807604720001109
+        }
+      ],
+      "regret": 0.0741279450690568,
+      "gain_vs_stop": 0.0,
+      "nll": 0.6931084156036377,
+      "calibrated_nll": 0.592088782787323,
+      "fit_seconds": 0.281931884799269
+    },
+    "transformer": {
+      "runs": [
+        {
+          "regret": 0.07665959063867704,
+          "gain_vs_stop": -0.0025316455696202528,
+          "paired_ci": [
+            -0.006329113924050631,
+            0.0
+          ],
+          "accuracy": 0.8481012658227848,
+          "actions": {
+            "rerank": 2,
+            "stop": 75,
+            "retrieve": 2
+          },
+          "wins": 0,
+          "losses": 2,
+          "nll": 0.7053682208061218,
+          "calibrated_nll": 0.6283133029937744,
+          "seed": 42,
+          "temperature": 0.5,
+          "fit_seconds": 1.3193644560087705
+        },
+        {
+          "regret": 0.07539376785386692,
+          "gain_vs_stop": -0.0012658227848101264,
+          "paired_ci": [
+            -0.0037974683544303787,
+            0.0
+          ],
+          "accuracy": 0.8354430379746836,
+          "actions": {
+            "rerank": 4,
+            "stop": 74,
+            "retrieve": 1
+          },
+          "wins": 0,
+          "losses": 1,
+          "nll": 0.7008203864097595,
+          "calibrated_nll": 0.6238194108009338,
+          "seed": 43,
+          "temperature": 0.5,
+          "fit_seconds": 0.2351276709960075
+        },
+        {
+          "regret": 0.07919123620829731,
+          "gain_vs_stop": -0.0050632911392405056,
+          "paired_ci": [
+            -0.010126582278481011,
+            -0.0012658227848101264
+          ],
+          "accuracy": 0.8354430379746836,
+          "actions": {
+            "stop": 74,
+            "retrieve": 4,
+            "rerank": 1
+          },
+          "wins": 0,
+          "losses": 4,
+          "nll": 0.690963089466095,
+          "calibrated_nll": 0.6076859831809998,
+          "seed": 44,
+          "temperature": 0.5,
+          "fit_seconds": 0.2642487999983132
+        },
+        {
+          "regret": 0.07665959063867704,
+          "gain_vs_stop": -0.0025316455696202528,
+          "paired_ci": [
+            -0.006329113924050631,
+            0.0
+          ],
+          "accuracy": 0.8354430379746836,
+          "actions": {
+            "rerank": 3,
+            "stop": 74,
+            "retrieve": 2
+          },
+          "wins": 0,
+          "losses": 2,
+          "nll": 0.7061825394630432,
+          "calibrated_nll": 0.6294275522232056,
+          "seed": 45,
+          "temperature": 0.5,
+          "fit_seconds": 0.26986843600752763
+        },
+        {
+          "regret": 0.08045705899310744,
+          "gain_vs_stop": -0.006329113924050631,
+          "paired_ci": [
+            -0.012658227848101262,
+            -0.0012658227848101264
+          ],
+          "accuracy": 0.7974683544303798,
+          "actions": {
+            "rerank": 3,
+            "stop": 71,
+            "retrieve": 5
+          },
+          "wins": 0,
+          "losses": 5,
+          "nll": 0.7123937010765076,
+          "calibrated_nll": 0.6459400653839111,
+          "seed": 46,
+          "temperature": 0.5,
+          "fit_seconds": 0.2403873199946247
+        }
+      ],
+      "regret": 0.07767224886652516,
+      "gain_vs_stop": -0.003544303797468354,
+      "nll": 0.7031455874443054,
+      "calibrated_nll": 0.6270372629165649,
+      "fit_seconds": 0.4657993366010487
+    },
+    "lora": {
+      "runs": [
+        {
+          "regret": 0.0829887045627277,
+          "gain_vs_stop": -0.008860759493670885,
+          "paired_ci": [
+            -0.015189873417721515,
+            -0.0025316455696202528
+          ],
+          "accuracy": 0.7721518987341772,
+          "actions": {
+            "rerank": 3,
+            "stop": 69,
+            "retrieve": 7
+          },
+          "wins": 0,
+          "losses": 7,
+          "nll": 0.7239962816238403,
+          "calibrated_nll": 0.671845018863678,
+          "seed": 42,
+          "temperature": 0.5,
+          "fit_seconds": 0.7164739639993059
+        },
+        {
+          "regret": 0.07539376785386692,
+          "gain_vs_stop": -0.0012658227848101264,
+          "paired_ci": [
+            -0.0037974683544303787,
+            0.0
+          ],
+          "accuracy": 0.8607594936708861,
+          "actions": {
+            "stop": 76,
+            "rerank": 2,
+            "retrieve": 1
+          },
+          "wins": 0,
+          "losses": 1,
+          "nll": 0.7032654881477356,
+          "calibrated_nll": 0.6288025975227356,
+          "seed": 43,
+          "temperature": 0.5,
+          "fit_seconds": 0.7032586189889116
+        },
+        {
+          "regret": 0.07539376785386692,
+          "gain_vs_stop": -0.0012658227848101264,
+          "paired_ci": [
+            -0.0037974683544303787,
+            0.0
+          ],
+          "accuracy": 0.8607594936708861,
+          "actions": {
+            "stop": 76,
+            "rerank": 2,
+            "retrieve": 1
+          },
+          "wins": 0,
+          "losses": 1,
+          "nll": 0.6968481540679932,
+          "calibrated_nll": 0.6248024702072144,
+          "seed": 44,
+          "temperature": 0.5,
+          "fit_seconds": 0.7632765750022372
+        },
+        {
+          "regret": 0.07919123620829731,
+          "gain_vs_stop": -0.0050632911392405056,
+          "paired_ci": [
+            -0.010126582278481011,
+            -0.0012658227848101264
+          ],
+          "accuracy": 0.810126582278481,
+          "actions": {
+            "rerank": 3,
+            "stop": 72,
+            "retrieve": 4
+          },
+          "wins": 0,
+          "losses": 4,
+          "nll": 0.7037627100944519,
+          "calibrated_nll": 0.6421364545822144,
+          "seed": 45,
+          "temperature": 0.5,
+          "fit_seconds": 0.7434280790039338
+        },
+        {
+          "regret": 0.08172288177791756,
+          "gain_vs_stop": -0.0075949367088607575,
+          "paired_ci": [
+            -0.013924050632911389,
+            -0.0025316455696202528
+          ],
+          "accuracy": 0.7721518987341772,
+          "actions": {
+            "rerank": 4,
+            "stop": 69,
+            "retrieve": 6
+          },
+          "wins": 0,
+          "losses": 6,
+          "nll": 0.7314746379852295,
+          "calibrated_nll": 0.6730250120162964,
+          "seed": 46,
+          "temperature": 0.5,
+          "fit_seconds": 0.8071280080039287
+        }
+      ],
+      "regret": 0.07893807165133529,
+      "gain_vs_stop": -0.00481012658227848,
+      "nll": 0.7118694543838501,
+      "calibrated_nll": 0.6481223106384277,
+      "fit_seconds": 0.7467130489996634
+    }
+  },
+  "best_learned": "boosted",
+  "beats_stop": false
+}

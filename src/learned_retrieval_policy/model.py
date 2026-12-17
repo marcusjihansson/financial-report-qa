@@ -55,3 +55,15 @@ class Policy(nn.Module):
 
     def merge(self) -> None:
         parametrize.remove_parametrizations(self.encoder.self_attn, "in_proj_weight")
+
+
+class EvidenceModel(nn.Module):
+    """Combine the original three Platt pairs with standardized context features."""
+
+    def __init__(self, width: int):
+        super().__init__()
+        self.encoder = Policy()
+        self.context = nn.Linear(width, self.encoder.head.out_features, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.encoder(x[:, :6].reshape(-1, 3, 2)) + self.context(x[:, 6:])

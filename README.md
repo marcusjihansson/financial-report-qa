@@ -281,6 +281,24 @@ On 79 development questions with all three outcomes, stopping immediately scored
 
 Utility subtracts 0.10 per extra search. Every branch stops after at most one extra action. These are complete-case development estimates, not Phase 7b test scores. The oracle can see which answers succeeded; a learned policy has to predict those rare wins from pre-decision evidence. The [dataset card, labels and report](results/phase8/README.md) include exclusions, ties, examples and sensitivity to the search penalty.
 
+### Phase 9: local CPU training on measured outcomes
+
+The best learned model **tied always-stop** on development utility. Across 20 fits, none identified a case where changing the first action improved utility. The 400 fitting examples included only 14 such cases. This result is a reason to keep the simple baseline for this comparison, not evidence that adaptive retrieval cannot work.
+
+| Model | Mean dev regret ↓ | Utility gain vs stop | Mean CPU fit |
+|---|---:|---:|---:|
+| Always-stop | .07413 | — | — |
+| Logistic regression | .07666 | −.00253 | 5 ms |
+| Gradient-boosted trees | .07413 | .00000 | 282 ms |
+| Transformer | .07767 | −.00354 | 466 ms |
+| Transformer + LoRA | .07894 | −.00481 | 747 ms |
+
+```sh
+uv run --locked --extra train --extra outcomes python -m learned_retrieval_policy.experiments.outcomes
+```
+
+The run takes the [Phase 8 labels](results/phase8/README.md) directly and writes per-seed models and metrics to a new `runs/phase9` directory (override with `--output`). No model download, API key or GPU is required. See the [model card](results/phase9/README.md) and [per-seed results](results/phase9/report.json). This is an offline development comparison; no Phase 9 candidate has been evaluated on test.
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:
