@@ -202,7 +202,8 @@ def replay(
         if provider is None:
             raise ValueError("HotpotQA requires DSPY_MODEL")
         if instructions_path is not None:
-            provider = replace(provider, instructions=load_instructions(instructions_path))
+            overrides = load_instructions(instructions_path)
+            provider = replace(provider, instructions=overrides)
         if max_usd is None:
             max_usd = spec.get("spend_cap_usd")
     else:
@@ -283,7 +284,7 @@ def replay(
             {
                 "path": instructions_path.name,
                 "sha256": sha256(instructions_path.read_bytes()).hexdigest(),
-                "programs": sorted(dict(provider.instructions)),
+                "programs": sorted(dict(overrides)),
             }
             if instructions_path
             else None

@@ -1,0 +1,101 @@
+{
+  "version": "phase10-gepa-v1",
+  "task_model": "openrouter/google/gemma-4-31b-it",
+  "reflection_model": "openrouter/deepseek/deepseek-v4-flash-0731",
+  "dspy": "3.5.0",
+  "data_sha256": "46716804951278996fa61f5280c470f5d3de94fa05d7cd7084ca43becf5efe18",
+  "train": 450,
+  "val": 150,
+  "max_metric_calls": 2000,
+  "total_metric_calls": 2092,
+  "candidates": 12,
+  "best_idx": 8,
+  "val_aggregate_scores": [
+    0.500015873015873,
+    0.5456666666666665,
+    0.5267142857142857,
+    0.564936507936508,
+    0.5256984126984126,
+    0.5225238095238095,
+    0.5190952380952379,
+    0.290047619047619,
+    0.5923333333333332,
+    0.48071428571428565,
+    0.5923333333333332,
+    0.5088253968253966
+  ],
+  "baseline_val_f1": 0.500015873015873,
+  "best_val_f1": 0.5923333333333332,
+  "parents": [
+    [
+      null
+    ],
+    [
+      0
+    ],
+    [
+      0
+    ],
+    [
+      1
+    ],
+    [
+      1
+    ],
+    [
+      2,
+      4
+    ],
+    [
+      4
+    ],
+    [
+      3
+    ],
+    [
+      4
+    ],
+    [
+      6
+    ],
+    [
+      2,
+      8
+    ],
+    [
+      6
+    ]
+  ],
+  "discovery_eval_counts": [
+    0,
+    201,
+    363,
+    546,
+    756,
+    911,
+    1079,
+    1252,
+    1413,
+    1601,
+    1756,
+    1942
+  ],
+  "num_full_val_evals": 12,
+  "changed": [
+    "DecomposeQuery",
+    "GroundedAnswer"
+  ],
+  "spend": {
+    "attempts": 5502,
+    "reported_usd": 0.4037891666800009,
+    "unpriced": 33,
+    "including_reservations_usd": 0.5403239666799999,
+    "by_program_usd": {
+      "DecomposeQuery": 0.07232108356000004,
+      "GroundedAnswer": 0.37211589912,
+      "VerifyEvidence": 0.06442376500000006,
+      "reflection": 0.03146321900000001
+    }
+  },
+  "spend_cap_reached": false
+}
