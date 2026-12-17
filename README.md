@@ -4,6 +4,8 @@ Should a retrieval assistant stop, search again, or rerank its evidence? I fine-
 
 **The best run was 94.26% accurate, but it found only two of nine cases that needed another search.** Always stopping already scored 92.62%. All three runs missed every retrieval case in the larger of the two question families that needed more evidence.
 
+A public follow-up with outcome-derived labels reached the same conclusion: on 300 preregistered test questions, every adaptive policy lost about five F1 points to always stopping, and models trained on measured outcomes found none of the rare cases where another action helped. [Read the case study](docs/decision-policy-case-study.md).
+
 ## Reproduce the comparison
 
 From the project root with [uv](https://docs.astral.sh/uv/) and Python 3.11+:
@@ -330,8 +332,8 @@ The second command uses your Modal account and may incur charges. Use the downlo
 
 [Benchmark C++17 via Cython against NumPy](docs/related-work.md#native-scoring-benchmark) for the six scores upstream of the model. The compiled kernel won on single queries but lost on larger batches on the development machine. It stays optional.
 
-## What I would change next
+## Conclusion of the decision-model track
 
-Collect retrieval and rerank examples across more independent question families before adjusting decision thresholds. Freeze a new evaluation set and measure answer quality alongside search cost. The present results support rejecting this candidate; they do not establish that always stopping is optimal.
+The follow-up studies (phases 7b–9) measured answer quality alongside search cost on preregistered held-out questions, built outcome-derived labels and measured the ceiling for any first decision. Always stopping remained the best policy: adaptive policies lost about five F1 points on test, and models trained on real outcomes captured none of the rare opportunities. The track is closed; see the [case study](docs/decision-policy-case-study.md). Later phases target generation quality (DSPy GEPA), finance embeddings and native retrieval.
 
 [Training and historical audit](docs/study.md) · [Related ML and retrieval projects](docs/related-work.md)
