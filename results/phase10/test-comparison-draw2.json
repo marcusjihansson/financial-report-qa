@@ -1,0 +1,164 @@
+{
+  "summary": {
+    "baseline": {
+      "em": 0.37666666666666665,
+      "f1": 0.4299012654012654,
+      "answered": 0.5266666666666666,
+      "support_recall": 0.78,
+      "pool_recall": 0.8533333333333334,
+      "searches": 0.9033333333333333,
+      "lm_calls": 2.533333333333333,
+      "n": 300,
+      "abstention": 0.4733333333333334,
+      "citation_support": 0.9683544303797469,
+      "p50_ms": 2274.665,
+      "p95_ms": 4431.4255,
+      "known_tokens": 498424,
+      "unknown_usage": 23,
+      "reported_cost_usd": 0.07769132499999998,
+      "unknown_cost": 0,
+      "termination": {
+        "missing_support": 37,
+        "stop": 158,
+        "unsupported_claim": 22,
+        "missing_answer": 12,
+        "not_two_facets": 25,
+        "quote_mismatch": 16,
+        "unsupported_answer": 7,
+        "invalid_output": 23
+      },
+      "forced_stops": {},
+      "recommendations": {
+        "stop": 271
+      },
+      "executions": {
+        "stop": 271
+      }
+    },
+    "optimized": {
+      "em": 0.4533333333333333,
+      "f1": 0.525851814851815,
+      "answered": 0.6433333333333333,
+      "support_recall": 0.815,
+      "pool_recall": 0.895,
+      "searches": 0.95,
+      "lm_calls": 2.68,
+      "n": 300,
+      "abstention": 0.3566666666666667,
+      "citation_support": 0.961139896373057,
+      "p50_ms": 2353.9750000000004,
+      "p95_ms": 4291.570000000001,
+      "known_tokens": 681544,
+      "unknown_usage": 12,
+      "reported_cost_usd": 0.09877746000000007,
+      "unknown_cost": 0,
+      "termination": {
+        "missing_support": 36,
+        "stop": 193,
+        "quote_mismatch": 6,
+        "unsupported_claim": 20,
+        "not_two_facets": 14,
+        "unsupported_answer": 5,
+        "missing_answer": 14,
+        "invalid_output": 12
+      },
+      "forced_stops": {},
+      "recommendations": {
+        "stop": 285
+      },
+      "executions": {
+        "stop": 285
+      }
+    }
+  },
+  "tests_vs_reference": {
+    "baseline": {
+      "f1_delta": 0.0,
+      "f1_delta_ci": [
+        0.0,
+        0.0
+      ],
+      "em_mcnemar_p": 1.0
+    },
+    "optimized": {
+      "f1_delta": 0.09595054945054945,
+      "f1_delta_ci": [
+        0.05213229548229548,
+        0.14122996031746027
+      ],
+      "em_mcnemar_p": 0.0008240823595997426,
+      "em_delta": 0.07666666666666666,
+      "em_delta_ci": [
+        0.03333333333333333,
+        0.12
+      ]
+    }
+  },
+  "paired_delta_by_family": {
+    "bridge": {
+      "baseline": {
+        "n": 150,
+        "em": 0.0,
+        "f1": 0.0,
+        "answered": 0.0,
+        "support_recall": 0.0,
+        "searches": 0.0,
+        "latency_ms": 0.0
+      },
+      "optimized": {
+        "n": 150,
+        "em": 0.08,
+        "f1": 0.10673015873015873,
+        "answered": 0.14,
+        "support_recall": 0.08333333333333333,
+        "searches": 0.10666666666666667,
+        "latency_ms": 257.19866666666667
+      }
+    },
+    "comparison": {
+      "baseline": {
+        "n": 150,
+        "em": 0.0,
+        "f1": 0.0,
+        "answered": 0.0,
+        "support_recall": 0.0,
+        "searches": 0.0,
+        "latency_ms": 0.0
+      },
+      "optimized": {
+        "n": 150,
+        "em": 0.07333333333333333,
+        "f1": 0.08517094017094017,
+        "answered": 0.09333333333333334,
+        "support_recall": -0.013333333333333334,
+        "searches": -0.013333333333333334,
+        "latency_ms": -28.58073333333335
+      }
+    }
+  },
+  "split": "test",
+  "protocol": "answer-v4",
+  "draws": {
+    "baseline": 1,
+    "optimized": 1,
+    "required": 3
+  },
+  "instability": {
+    "baseline": null,
+    "optimized": null
+  },
+  "instructions": {
+    "baseline": null,
+    "optimized": {
+      "path": "instructions.json",
+      "sha256": "735d585f56dd6184e1af8f4eb57480e3f24a051ed63a4ed98aee5f3f770c5779",
+      "programs": [
+        "DecomposeQuery",
+        "GroundedAnswer"
+      ]
+    }
+  },
+  "support_drop": 0.007214534006689921,
+  "passes_gate": false,
+  "decides": false
+}

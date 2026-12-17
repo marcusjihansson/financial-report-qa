@@ -1,0 +1,164 @@
+{
+  "summary": {
+    "baseline": {
+      "em": 0.4,
+      "f1": 0.45605250305250317,
+      "answered": 0.5633333333333334,
+      "support_recall": 0.7866666666666666,
+      "pool_recall": 0.8583333333333333,
+      "searches": 0.9066666666666666,
+      "lm_calls": 2.533333333333333,
+      "n": 300,
+      "abstention": 0.43666666666666665,
+      "citation_support": 0.9792899408284024,
+      "p50_ms": 2150.495,
+      "p95_ms": 4276.805500000001,
+      "known_tokens": 494178,
+      "unknown_usage": 26,
+      "reported_cost_usd": 0.07639822,
+      "unknown_cost": 0,
+      "termination": {
+        "missing_support": 31,
+        "stop": 169,
+        "unsupported_claim": 16,
+        "missing_answer": 13,
+        "not_two_facets": 24,
+        "invalid_output": 26,
+        "quote_mismatch": 19,
+        "unsupported_answer": 2
+      },
+      "forced_stops": {},
+      "recommendations": {
+        "stop": 272
+      },
+      "executions": {
+        "stop": 272
+      }
+    },
+    "optimized": {
+      "em": 0.4033333333333333,
+      "f1": 0.46390737040737046,
+      "answered": 0.5733333333333334,
+      "support_recall": 0.81,
+      "pool_recall": 0.89,
+      "searches": 0.9433333333333334,
+      "lm_calls": 2.65,
+      "n": 300,
+      "abstention": 0.42666666666666664,
+      "citation_support": 0.9593023255813954,
+      "p50_ms": 2298.98,
+      "p95_ms": 4364.497500000003,
+      "known_tokens": 657655,
+      "unknown_usage": 20,
+      "reported_cost_usd": 0.09425432499999996,
+      "unknown_cost": 0,
+      "termination": {
+        "unsupported_answer": 6,
+        "stop": 172,
+        "missing_support": 38,
+        "unsupported_claim": 31,
+        "not_two_facets": 15,
+        "missing_answer": 10,
+        "invalid_output": 20,
+        "quote_mismatch": 8
+      },
+      "forced_stops": {},
+      "recommendations": {
+        "stop": 283
+      },
+      "executions": {
+        "stop": 283
+      }
+    }
+  },
+  "tests_vs_reference": {
+    "baseline": {
+      "f1_delta": 0.0,
+      "f1_delta_ci": [
+        0.0,
+        0.0
+      ],
+      "em_mcnemar_p": 1.0
+    },
+    "optimized": {
+      "f1_delta": 0.007854867354867356,
+      "f1_delta_ci": [
+        -0.0365556277056277,
+        0.05291305361305361
+      ],
+      "em_mcnemar_p": 1.0,
+      "em_delta": 0.0033333333333333335,
+      "em_delta_ci": [
+        -0.04,
+        0.04666666666666667
+      ]
+    }
+  },
+  "paired_delta_by_family": {
+    "bridge": {
+      "baseline": {
+        "n": 150,
+        "em": 0.0,
+        "f1": 0.0,
+        "answered": 0.0,
+        "support_recall": 0.0,
+        "searches": 0.0,
+        "latency_ms": 0.0
+      },
+      "optimized": {
+        "n": 150,
+        "em": -0.02,
+        "f1": -0.00843312243312243,
+        "answered": 0.006666666666666667,
+        "support_recall": 0.04666666666666667,
+        "searches": 0.07333333333333333,
+        "latency_ms": 90.68840000000003
+      }
+    },
+    "comparison": {
+      "baseline": {
+        "n": 150,
+        "em": 0.0,
+        "f1": 0.0,
+        "answered": 0.0,
+        "support_recall": 0.0,
+        "searches": 0.0,
+        "latency_ms": 0.0
+      },
+      "optimized": {
+        "n": 150,
+        "em": 0.02666666666666667,
+        "f1": 0.024142857142857143,
+        "answered": 0.013333333333333334,
+        "support_recall": 0.0,
+        "searches": 0.0,
+        "latency_ms": 115.19679999999993
+      }
+    }
+  },
+  "split": "test",
+  "protocol": "answer-v4",
+  "draws": {
+    "baseline": 1,
+    "optimized": 1,
+    "required": 3
+  },
+  "instability": {
+    "baseline": null,
+    "optimized": null
+  },
+  "instructions": {
+    "baseline": null,
+    "optimized": {
+      "path": "instructions.json",
+      "sha256": "735d585f56dd6184e1af8f4eb57480e3f24a051ed63a4ed98aee5f3f770c5779",
+      "programs": [
+        "DecomposeQuery",
+        "GroundedAnswer"
+      ]
+    }
+  },
+  "support_drop": 0.019987615247006985,
+  "passes_gate": false,
+  "decides": false
+}

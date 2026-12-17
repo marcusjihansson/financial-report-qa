@@ -301,6 +301,17 @@ uv run --locked --extra train --extra outcomes python -m learned_retrieval_polic
 
 The run takes the [Phase 8 labels](results/phase8/README.md) directly and writes per-seed models and metrics to a new `runs/phase9` directory (override with `--output`). No model download, API key or GPU is required. See the [model card](results/phase9/README.md) and [per-seed results](results/phase9/report.json). This is an offline development comparison; no Phase 9 candidate has been evaluated on test.
 
+### Phase 10: DSPy GEPA prompt optimization
+
+GEPA rewrote the planning and grounded-answer instructions on a Modal CPU container ($0.40 of API calls, 23 minutes). Retrieval, the verifier and the quote checks stayed frozen. On 300 preregistered test questions, averaged over three independent draws per arm, **F1 rose from 44.4% to 49.0% (+4.6 points, 95% CI +1.6 to +7.6)**, and answers given rose from 54% to 61%. Cited support stayed within the 2-point limit. The gain varied between draws (+0.8, +3.3, +9.6 points), so its size is uncertain. A first protocol selected the baseline from one noisy dev run each; both protocols and the reason for the change are on record in the [Phase 10 results](results/phase10/README.md).
+
+```sh
+modal run --detach modal_optimize.py --cap 6          # GEPA on Modal (OPENROUTER_API_KEY exported)
+learned-retrieval-policy replay --protocol v4 --split test --draw 0 \
+  --instructions results/phase10/instructions.json ...  # repeat per draw and for the baseline
+learned-retrieval-policy compare-instructions --baseline runs/b-{0,1,2} --candidate runs/c-{0,1,2}
+```
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:

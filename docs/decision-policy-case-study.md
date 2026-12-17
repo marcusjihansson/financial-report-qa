@@ -34,6 +34,6 @@ The result holds for dense BGE-small retrieval over HotpotQA-style two-passage q
 
 Phase 7b's failure analysis showed where quality is actually lost: always-stop abstains on 46% of test questions, mostly in generation and verification, while 85.5% of supporting passages were already in the retrieved pool. The next phases follow the cost curve, cheapest intervention on the largest gap first:
 
-1. **Phase 10:** DSPy GEPA optimization of the answer and planning prompts (API cost only, a few dollars).
+1. **Phase 10:** DSPy GEPA optimization of the answer and planning prompts. It cost about $1.20 in API calls and raised test F1 by 4.6 points [+1.6, +7.6] under a preregistered three-draw protocol. That is roughly the gain the decision policies were hoping to find, from the cheaper intervention ([results](../results/phase10/README.md)).
 2. **Phase 12b:** fine-tuning a finance embedding model, where contrastive training has plenty of positive examples (GPU cost).
 3. **Phase N:** native C++ retrieval kernels for quantized, truncated embeddings, built only where profiling shows a bottleneck.
