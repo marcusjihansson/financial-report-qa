@@ -25,7 +25,13 @@ class TracedLM(dspy.LM):
         self.served = {
             "served_by": raw.get("provider"),
             "response_model": result.response_model or raw.get("model"),
-            "cost": reported if reported is not None else result.cost,
+            # A DSPy cache hit replays the stored response, including its cost: not billed.
+            "cost": 0.0 if result.cache_hit else reported if reported is not None else result.cost,
+            "lm_cache_hit": bool(result.cache_hit),
+            **{
+                k: (raw.get("usage") or {}).get(k)
+                for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+            },
         }
         return finalize(self, call, result)
 

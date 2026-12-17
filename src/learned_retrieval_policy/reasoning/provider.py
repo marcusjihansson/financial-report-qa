@@ -38,6 +38,12 @@ class DSPyProvider:
     simulated: bool = False
     max_tokens: int = 1024
     max_price: tuple[float, float] | None = None
+    # Replacement signature instructions by program name (an optimized prompt set).
+    instructions: tuple[tuple[str, str], ...] = ()
+    # Live dspy.Predict objects by program name, so an optimizer can rewrite and trace them.
+    predictors: dict | None = field(default=None, compare=False, repr=False)
+    # DSPy's own response cache, keyed by the full rendered request (optimization only).
+    cache: bool = False
 
     def predict(self, program: str, **inputs: Any) -> tuple[dict, dict]:
         try:
@@ -64,7 +70,7 @@ class DSPyProvider:
             config["provider"] = routing
         lm = signatures.TracedLM(
             self.model,
-            cache=False,
+            cache=self.cache,
             num_retries=0,
             timeout=self.timeout,
             max_tokens=self.max_tokens,
@@ -74,9 +80,19 @@ class DSPyProvider:
         with dspy.context(
             lm=lm, adapter=signatures.SingleCallJSON(), disable_history=True, track_usage=True
         ):
-            prediction = dspy.Predict(getattr(signatures, program))(**inputs, config=config)
+            predictor = (self.predictors or {}).get(program)
+            if predictor is None:
+                signature = getattr(signatures, program)
+                if text := dict(self.instructions).get(program):
+                    signature = signature.with_instructions(text)
+                predictor = dspy.Predict(signature)
+            prediction = predictor(**inputs, config=config)
         usage = dict((prediction.get_lm_usage() or {}).get(self.model, {}))
-        usage.update(lm.served or {})
+        served = dict(lm.served or {})
+        # DSPy does not re-count usage for its own cache hits; keep the original counts.
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            usage.setdefault(key, served.pop(key, None))
+        usage.update(served)
         return prediction.toDict(), usage
 
 

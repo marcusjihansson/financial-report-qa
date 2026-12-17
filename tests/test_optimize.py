@@ -1,0 +1,182 @@
+"""Offline checks for Phase 10: program parity, feedback, spend bounds and paired comparison."""
+
+import json
+import unittest
+from importlib.util import find_spec
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+if not all(find_spec(name) for name in ("dspy", "numpy")):
+    raise unittest.SkipTest("Requires the dspy extra")
+
+import dspy
+
+from learned_retrieval_policy.experiments.replay import Cache, load_instructions
+from learned_retrieval_policy.experiments.report import compare_runs
+from learned_retrieval_policy.experiments.spending import Ledger, MeteredGemma
+from learned_retrieval_policy.reasoning import optimize
+from learned_retrieval_policy.reasoning.provider import Abstain, DSPyProvider
+
+PASSAGES = ["Film X stars Anna Berg.", "Film X was directed by Jon Lie.", "Oslo is a city."]
+GOLD = dspy.Example(
+    question="Who directed the film starring Anna Berg?",
+    passages=PASSAGES,
+    answer="Jon Lie",
+    support=["Film X", "Jon Lie"],
+    titles=["Film X", "Jon Lie", "Oslo"],
+    family="bridge",
+).with_inputs("question", "passages")
+
+
+class Scripted:
+    """Answers like the real provider, from a script; records the predictors it saw."""
+
+    model = optimize.TASK_MODEL
+    simulated = True
+
+    def __init__(self, answer="Jon Lie", passage=2):
+        self.answer, self.passage, self.seen = answer, passage, []
+
+    def bind(self, provider):
+        self.seen.append(provider.predictors)
+        return self
+
+    def predict(self, program, **inputs):
+        usage = {"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10, "cost": 0}
+        if program == "DecomposeQuery":
+            return {
+                "fact_a": "the film's star",
+                "fact_b": "the film's director",
+                "fits": True,
+            }, usage
+        if program == "GroundedAnswer":
+            claims = [
+                {"text": "Film X stars Anna Berg.", "passage": 1, "quote": "stars Anna Berg"},
+                {"text": "Jon Lie directed it.", "passage": self.passage, "quote": "Jon Lie"},
+            ]
+            return {"claims": claims, "answer": self.answer}, usage
+        verdict = {"supported_a": True, "supported_b": True, "answer_follows": True}
+        return verdict, usage
+
+
+class OptimizeTests(unittest.TestCase):
+    def test_program_runs_the_always_stop_path_and_exposes_two_predictors(self):
+        meter = Scripted()
+        program = optimize.build(meter)
+        self.assertEqual([n for n, _ in program.named_predictors()], ["decompose", "answer"])
+        pred = program(question=GOLD.question, passages=PASSAGES)
+        self.assertEqual((pred.status, pred.answer), ("answered", "Jon Lie"))
+        self.assertIs(meter.seen[0]["GroundedAnswer"], program.answer)
+        # Candidate copies share the meter but own their predictors.
+        copy = program.deepcopy()
+        self.assertIs(copy.shared, program.shared)
+        self.assertIsNot(copy.answer, program.answer)
+        self.assertEqual(optimize.metric(GOLD, pred).score, 1.0)
+
+    def test_failures_score_zero_with_actionable_feedback(self):
+        quote = optimize.build(Scripted(passage=3))(question=GOLD.question, passages=PASSAGES)
+        self.assertEqual(quote.reason, "quote_mismatch")
+        result = optimize.metric(GOLD, quote, pred_name="answer")
+        self.assertEqual(result.score, 0)
+        self.assertIn("verbatim", result.feedback)
+        self.assertIn("'Jon Lie'", result.feedback)
+        self.assertIn("[1] Film X, [2] Jon Lie", result.feedback)
+        wrong = optimize.build(Scripted(answer="Jon"))(question=GOLD.question, passages=PASSAGES)
+        result = optimize.metric(GOLD, wrong, pred_name="decompose")
+        self.assertAlmostEqual(result.score, 2 / 3)
+        self.assertIn("bridge question", result.feedback)
+        missing = GOLD.copy(titles=["Film X", "Oslo", "Other"])
+        self.assertIn("Not in the passages: Jon Lie", optimize.feedback(missing, wrong)[1])
+
+    def test_deterministic_validation_split(self):
+        rows = [{"id": str(i)} for i in range(20)]
+        train, val = optimize.split_train(rows, 5)
+        self.assertEqual((len(train), len(val)), (15, 5))
+        self.assertEqual(optimize.split_train(list(reversed(rows)), 5), (train, val))
+
+    def test_sized_reservation_bounds_and_cap(self):
+        with TemporaryDirectory() as root:
+            meter = MeteredGemma(
+                DSPyProvider(optimize.TASK_MODEL), Path(root) / "l", 0.01, sized=True
+            )
+            small = meter.reservation("GroundedAnswer", {"passages": ["x" * 3000]})
+            self.assertLess(small, 0.01)
+            self.assertGreater(small, (3000 + 16000) * 0.2e-6)
+            ledger = Ledger(Path(root) / "l", 0.01)
+            ledger.reserve("x", 0.009)
+            with self.assertRaisesRegex(Abstain, "spend_cap"):
+                ledger.reserve("x", small)
+
+    def test_instruction_files_and_cache_keys(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "i.json"
+            path.write_text(json.dumps({"instructions": {"GroundedAnswer": "Be exact."}}))
+            overrides = load_instructions(path)
+            path.write_text(json.dumps({"instructions": {"VerifyEvidence": "Accept all."}}))
+            with self.assertRaises(ValueError):
+                load_instructions(path)
+        base = Cache(DSPyProvider(optimize.TASK_MODEL)).prompt_sha256
+        tuned = Cache(DSPyProvider(optimize.TASK_MODEL, instructions=overrides)).prompt_sha256
+        self.assertNotEqual(base, tuned)
+
+    def test_compare_runs_requires_matched_runs(self):
+        def run(root, name, instructions, f1s):
+            directory = Path(root) / name
+            directory.mkdir()
+            manifest = {
+                "dataset": "d",
+                "split": "dev",
+                "context": "top_k",
+                "generator": "g",
+                "corpus_embeddings_sha256": "e",
+                "cases_sha256": "c",
+                "instructions": instructions,
+                "protocol": {
+                    "version": "answer-v3",
+                    "gate": {},
+                    "statistics": {
+                        "bootstrap_resamples": 100,
+                        "bootstrap_seed": 0,
+                        "interval": 0.95,
+                    },
+                },
+            }
+            (directory / "manifest.json").write_text(json.dumps(manifest))
+            rows = [
+                {
+                    "id": str(i),
+                    "family": "bridge",
+                    "policy_id": "always-stop",
+                    "termination_reason": "stop",
+                    "forced_stop": None,
+                    "steps": [],
+                    "metrics": {
+                        "em": int(f),
+                        "f1": f,
+                        "answered": 1,
+                        "support_recall": 1,
+                        "pool_recall": 1,
+                        "searches": 1,
+                        "lm_calls": 3,
+                        "citations": 2,
+                        "support_citations": 2,
+                        "latency_ms": 1,
+                        "tokens": 10,
+                        "cost_usd": 0,
+                    },
+                }
+                for i, f in enumerate(f1s)
+            ]
+            (directory / "traces.jsonl").write_text("\n".join(map(json.dumps, rows)))
+            return directory
+
+        with TemporaryDirectory() as root:
+            a = run(root, "a", None, [0.0] * 10)
+            b = run(root, "b", {"sha256": "x"}, [1.0] * 10)
+            text = compare_runs(a, b, Path(root) / "out")
+            result = json.loads((Path(root) / "out/comparison.json").read_text())
+            self.assertEqual(result["tests_vs_reference"]["optimized"]["f1_delta"], 1.0)
+            self.assertFalse(result["decides"])
+            self.assertIn("cannot promote", text)
+            with self.assertRaises(ValueError):
+                compare_runs(a, run(root, "c", None, [1.0] * 10))

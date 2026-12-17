@@ -181,3 +181,81 @@ def write_report(output, rows, manifest):
     text = "\n".join(lines) + "\n"
     (output / "report.md").write_text(text)
     return text
+
+
+def compare_runs(baseline_dir, candidate_dir, output=None):
+    """Pair two replay runs of the same policy that differ only in instructions."""
+    runs = {}
+    for label, directory in (("baseline", baseline_dir), ("optimized", candidate_dir)):
+        manifest = json.loads((directory / "manifest.json").read_text())
+        rows = [json.loads(line) for line in (directory / "traces.jsonl").read_text().splitlines()]
+        runs[label] = (
+            manifest,
+            [{**r, "policy_id": label} for r in rows if r["policy_id"] == "always-stop"],
+        )
+    (base, rows_a), (cand, rows_b) = runs["baseline"], runs["optimized"]
+    fields = (
+        "dataset",
+        "split",
+        "context",
+        "generator",
+        "corpus_embeddings_sha256",
+        "cases_sha256",
+    )
+    if (
+        any(base[f] != cand[f] for f in fields)
+        or base["protocol"]["version"] != cand["protocol"]["version"]
+    ):
+        raise ValueError("Runs differ in more than their instructions")
+    if base.get("instructions") == cand.get("instructions"):
+        raise ValueError("Runs use the same instructions")
+    protocol = base["protocol"]
+    spec = {
+        "policies": ["baseline", "optimized"],
+        "reference": "baseline",
+        **{k: protocol[k] for k in ("statistics",) if k in protocol},
+    }
+    result = compare(rows_a + rows_b, spec)
+    a, b = result["summary"]["baseline"], result["summary"]["optimized"]
+    test = result["tests_vs_reference"]["optimized"]
+    support_drop = (a["citation_support"] or 0) - (b["citation_support"] or 0)
+    gate = protocol.get("gate")
+    result.update(
+        split=base["split"],
+        instructions={"baseline": base.get("instructions"), "optimized": cand.get("instructions")},
+        support_drop=support_drop,
+        passes_gate=bool(gate) and test["f1_delta_ci"][0] > 0 and support_drop <= 0.02,
+        decides=base["split"] == "test",
+    )
+    if output is not None:
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "comparison.json").write_text(json.dumps(result, indent=2, allow_nan=False))
+    low, high = test["f1_delta_ci"]
+    return (
+        "\n".join(
+            [
+                f"# Instructions: baseline vs optimized · {base['dataset']} / {base['split']} · n={a['n']}",
+                "",
+                "| Set | EM | F1 | Answered | Cited support | Tokens | USD |",
+                "|---|---:|---:|---:|---:|---:|---:|",
+                *(
+                    f"| {k} | {d['em']:.1%} | {d['f1']:.1%} | {d['answered']:.1%} | "
+                    f"{_pct(d['citation_support'])} | {d['known_tokens']} | {d['reported_cost_usd']:.4f} |"
+                    for k, d in (("baseline", a), ("optimized", b))
+                ),
+                "",
+                (
+                    f"ΔF1 {test['f1_delta']:+.3f} [{low:+.3f}, {high:+.3f}], EM McNemar p "
+                    f"{test['em_mcnemar_p']:.3f}, cited-support change {-support_drop:+.3f}."
+                ),
+                f"Gate (test only): {'passed' if result['passes_gate'] else 'not passed'}"
+                + ("" if result["decides"] else " — diagnostic split, cannot promote."),
+                "",
+                "Termination: baseline "
+                + ", ".join(f"{k} {v}" for k, v in a["termination"].items()),
+                "Termination: optimized "
+                + ", ".join(f"{k} {v}" for k, v in b["termination"].items()),
+            ]
+        )
+        + "\n"
+    )

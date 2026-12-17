@@ -21,7 +21,8 @@ def main() -> None:
     prepare.add_argument("--output", type=Path)
     compare = commands.add_parser("replay", help="compare bounded answer policies")
     compare.add_argument("--output", type=Path, required=True)
-    compare.add_argument("--protocol", choices=("v1", "v2"), default="v2")
+    compare.add_argument("--protocol", choices=("v1", "v2", "v3"), default="v2")
+    compare.add_argument("--instructions", type=Path, help="optimized prompt set (JSON)")
     compare.add_argument("--context", choices=("top_k", "rank_one"), help="ablation override")
     compare.add_argument("--checkpoint", type=Path)
     compare.add_argument("--calibrator", type=Path)
@@ -33,6 +34,22 @@ def main() -> None:
     compare.add_argument("--max-usd", type=float, help="abort priming at this real spend")
     compare.add_argument("--workers", type=int, default=1)
     compare.add_argument("--usd-per-million-tokens", type=float, default=0)
+
+    paired = commands.add_parser("compare-instructions", help="pair baseline and optimized runs")
+    paired.add_argument("--baseline", type=Path, required=True)
+    paired.add_argument("--candidate", type=Path, required=True)
+    paired.add_argument("--output", type=Path)
+
+    optimize = commands.add_parser("optimize", help="GEPA instruction optimization (Phase 10)")
+    optimize.add_argument("--prepare", action="store_true", help="precompute the top three")
+    optimize.add_argument("--data", type=Path, default=Path("runs/phase10/data.json"))
+    optimize.add_argument("--output", type=Path)
+    optimize.add_argument("--ledger", type=Path, default=Path("runs/phase10/ledger.sqlite"))
+    optimize.add_argument("--cap", type=float, default=1.0, help="USD for this ledger")
+    optimize.add_argument("--max-metric-calls", type=int, default=2000)
+    optimize.add_argument("--threads", type=int, default=8)
+    optimize.add_argument("--val-size", type=int, default=150)
+    optimize.add_argument("--train-size", type=int)
 
     train = commands.add_parser("train", help="run the synthetic CPU experiment")
     train.add_argument("--output", type=Path, default=Path("runs/example"))
@@ -93,6 +110,42 @@ def main() -> None:
                 cache_dir=args.cache_dir,
                 max_usd=args.max_usd,
                 workers=max(1, args.workers),
+                instructions_path=args.instructions,
+            )
+        )
+        return
+
+    if args.command == "compare-instructions":
+        from .experiments.report import compare_runs
+
+        print(compare_runs(args.baseline, args.candidate, args.output))
+        return
+
+    if args.command == "optimize":
+        from .reasoning import optimize as phase10
+
+        if args.prepare:
+            print(phase10.prepare(Path("runs"), args.data))
+            return
+        if args.output is None or args.output.exists():
+            parser.error("Choose a new --output directory")
+        report = phase10.optimize(
+            args.data,
+            args.output,
+            args.ledger,
+            args.cap,
+            args.max_metric_calls,
+            args.threads,
+            args.val_size,
+            args.train_size,
+        )
+        print(
+            json.dumps(
+                {
+                    k: report[k]
+                    for k in ("baseline_val_f1", "best_val_f1", "candidates", "changed", "spend")
+                },
+                indent=2,
             )
         )
         return

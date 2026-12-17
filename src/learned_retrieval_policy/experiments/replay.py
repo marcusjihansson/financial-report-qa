@@ -5,6 +5,7 @@ import math
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
@@ -31,12 +32,26 @@ from .datasets import SUBSETS, FixtureProvider, fixture
 from .metrics import measure
 from .report import write_report
 
-PROTOCOL_FILES = {"v1": "protocol.json", "v2": "protocol-v2.json"}
+PROTOCOL_FILES = {"v1": "protocol.json", "v2": "protocol-v2.json", "v3": "protocol-v3.json"}
 
 
 def load_protocol(name: str) -> dict:
     data = json.loads(files(__package__).joinpath(PROTOCOL_FILES[name]).read_text())
     return {"context": "rank_one", "context_size": 1, **data, "name": name}
+
+
+def load_instructions(path: Path) -> tuple[tuple[str, str], ...]:
+    """An optimized prompt set: replacement docstrings for named signatures only."""
+    from ..reasoning.optimize import OPTIMIZABLE
+
+    data = json.loads(path.read_text())["instructions"]
+    if (
+        not data
+        or not set(data) <= set(OPTIMIZABLE)
+        or not all(isinstance(v, str) and v.strip() for v in data.values())
+    ):
+        raise ValueError(f"Instructions may only replace {OPTIMIZABLE}")
+    return tuple(sorted(data.items()))
 
 
 def _version(package):
@@ -84,6 +99,9 @@ class Cache:
         renderer = _version("dspy") or ""
         if not renderer.startswith("2."):
             prompt += f"\ndspy=={renderer}".encode()
+        # Optimized instructions replace signature docstrings, so they are part of the prompt.
+        if overrides := getattr(provider, "instructions", ()):
+            prompt += json.dumps(sorted(overrides)).encode()
         self.prompt_sha256 = sha256(prompt).hexdigest()
         if path is not None and path.is_file():
             for line in path.read_text().splitlines():
@@ -165,6 +183,7 @@ def replay(
     cache_dir: Path | None = None,
     max_usd: float | None = None,
     workers: int = 1,
+    instructions_path: Path | None = None,
 ):
     if not math.isfinite(rate) or rate < 0:
         raise ValueError("A finite nonnegative token rate is required")
@@ -182,6 +201,8 @@ def replay(
         provider = configured_provider()
         if provider is None:
             raise ValueError("HotpotQA requires DSPY_MODEL")
+        if instructions_path is not None:
+            provider = replace(provider, instructions=load_instructions(instructions_path))
         if max_usd is None:
             max_usd = spec.get("spend_cap_usd")
     else:
@@ -258,6 +279,15 @@ def replay(
         "checkpoint_sha256": digest,
         "temperature": temp,
         "calibration": calibration,
+        "instructions": (
+            {
+                "path": instructions_path.name,
+                "sha256": sha256(instructions_path.read_bytes()).hexdigest(),
+                "programs": sorted(dict(provider.instructions)),
+            }
+            if instructions_path
+            else None
+        ),
         "search": "dense",
         "reranker": "heuristic",
         "workers": workers,
@@ -270,6 +300,7 @@ def replay(
                 "reasoning/provider.py",
                 "reasoning/generate.py",
                 "reasoning/verify.py",
+                "reasoning/optimize.py",
                 "controller.py",
                 "actions.py",
                 "experiments/datasets.py",
