@@ -52,6 +52,16 @@ def main() -> None:
     optimize.add_argument("--val-size", type=int, default=150)
     optimize.add_argument("--train-size", type=int)
 
+    finance = commands.add_parser("tatqa", help="open-corpus TAT-QA diagnostics (Phase 12a)")
+    finance.add_argument("step", choices=("baseline", "specificity", "transfer"))
+    finance.add_argument("--data", type=Path, default=Path("runs/tatqa"))
+    finance.add_argument("--output", type=Path, default=Path("runs/phase12a/dev"))
+    finance.add_argument("--ledger", type=Path, default=Path("runs/phase12a/ledger.sqlite"))
+    finance.add_argument("--cap", type=float, default=3.0, help="USD for this ledger")
+    finance.add_argument(
+        "--instructions", type=Path, default=Path("results/phase10/instructions.json")
+    )
+
     train = commands.add_parser("train", help="run the synthetic CPU experiment")
     train.add_argument("--output", type=Path, default=Path("runs/example"))
     train.add_argument("--seed", type=int, default=42)
@@ -121,6 +131,22 @@ def main() -> None:
         from .experiments.report import compare_runs
 
         print(compare_runs(args.baseline, args.candidate, args.output))
+        return
+
+    if args.command == "tatqa":
+        from .finance import baseline, transfer
+
+        if args.step == "baseline":
+            baseline.run(args.data, args.output)
+            print((args.output / "baseline.md").read_text())
+        elif args.step == "specificity":
+            report = transfer.label_specificity(args.data, args.output, args.ledger, args.cap)
+            print(f"identifying {report['identifying_share']:.1%}, failures {report['failures']}")
+        else:
+            report = transfer.transfer(
+                args.data, args.output, args.instructions, args.ledger, args.cap
+            )
+            print(json.dumps({k: report[k] for k in ("arms", "f1_delta", "f1_delta_ci")}))
         return
 
     if args.command == "optimize":

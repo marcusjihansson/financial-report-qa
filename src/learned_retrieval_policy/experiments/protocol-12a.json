@@ -1,0 +1,40 @@
+{
+  "version": "finance-12a",
+  "frozen": "2026-12-18, after the descriptive dev retrieval baseline and before any specificity label or transfer call",
+  "question": "Does open-corpus TAT-QA leave retrieval headroom for a finance embedding fine-tune (Phase 12b), and do the Phase 10 instructions transfer to finance questions?",
+  "dataset": {
+    "name": "TAT-QA",
+    "licence": "CC BY 4.0 (data); MIT (code)",
+    "commit": "870accc41953dcde885aabeb963d94aabdc0fbc3",
+    "sha256": {
+      "train": "2df6e722cdbaaa37efcbfb280f5c9a15be29a6ec18f618ef936fe63cc6d07c69",
+      "dev": "8da095a819af6db3c14877c6df2d4d29960e41d1a63dd1fa853507bd2a616af5",
+      "test_gold": "c4d08418359c1d76468dec420ee748a37f48c06b63cb8ec2766f19d5d314b597"
+    }
+  },
+  "corpus": "every context of train, dev and test pooled: one chunk per table (rows joined by ' | ') and one per paragraph; 15,910 chunks from 2,756 contexts",
+  "gold": "the table chunk when answer_from is table or table-text, plus the rel_paragraphs paragraphs",
+  "splits": "dev for everything in 12a; test stays closed for the Phase 12b gate",
+  "retrieval_baseline": {
+    "status": "run before this file was frozen; descriptive, no decision on test",
+    "methods": ["BM25 (k1 1.2, b 0.75)", "dense bge-small-en-v1.5", "dense with the BGE query instruction", "RRF fusion of dense and BM25 (k 60)", "dense within the question's own context (reference)"],
+    "metrics": "recall@{1,3,5,10,20} of all gold chunks, any-gold hit, right-context hit, nDCG@10, MRR@10; 95% bootstrap intervals"
+  },
+  "headroom_gate": "Phase 12b proceeds on this corpus only if dense recall@3 on dev is below 0.95 (plan lrp-08). Reported both on all dev questions and on the questions labelled as identifying their source.",
+  "specificity": {
+    "labeller": "openrouter/google/gemma-4-31b-it, temperature 0, one call per dev question, instructions in finance/transfer.py (QuestionSpecificity)",
+    "check": "hand review of 40 labels (lowest SHA-256 of uid) before use; report agreement",
+    "use": "descriptive subset analysis only"
+  },
+  "transfer": {
+    "questions": "the 150 dev questions with the lowest SHA-256 of their uid, all answer types",
+    "passages": "dense top three within the question's own context (isolates generation from open-corpus recall)",
+    "program": "the Phase 10 always-stop program (plan, grounded answer, frozen verifier) with DSPy's cache off",
+    "arms": ["signature docstrings (baseline)", "results/phase10/instructions.json, sha256 735d585f56dd6184e1af8f4eb57480e3f24a051ed63a4ed98aee5f3f770c5779"],
+    "draws": 3,
+    "scoring": "numbers equal after rounding to two decimals (sign from '-' or parentheses; $, %, commas and scale words ignored); spans by token F1; multi-span answers joined; abstentions score zero",
+    "statistics": "paired bootstrap (10,000 resamples, seed 0) of per-question F1 averaged over draws",
+    "decision": "diagnostic only; cannot promote or demote a prompt set"
+  },
+  "spend_cap_usd": 3
+}

@@ -76,8 +76,11 @@ def feedback(gold, pred, pred_name=None):
     return f1, " ".join(lines)
 
 
-def build(meter):
-    """Construct the student module. `meter.bind(provider)` returns a metered provider."""
+def build(meter, cache: bool = True):
+    """Construct the student module. `meter.bind(provider)` returns a metered provider.
+
+    `cache` enables DSPy's response cache (optimization); turn it off for independent draws.
+    """
     import dspy
 
     from . import signatures
@@ -106,7 +109,7 @@ def build(meter):
                 DSPyProvider(
                     TASK_MODEL,
                     timeout=60,
-                    cache=True,
+                    cache=cache,
                     predictors={"DecomposeQuery": self.decompose, "GroundedAnswer": self.answer},
                 )
             )
