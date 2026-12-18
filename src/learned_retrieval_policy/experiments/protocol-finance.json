@@ -1,0 +1,40 @@
+{
+  "version": "finance-answer-v1",
+  "frozen": "2026-12-18, after hand iteration on 100 dev questions and a 200-call GEPA smoke run, before the full GEPA run, any dev selection run and any test question",
+  "question": "Does the Phase 12b fine-tuned embedder improve end-to-end answer F1 on open-corpus TAT-QA over the base embedder, with the same answer program?",
+  "corpus": "Phase 12a pooled TAT-QA corpus (15,910 chunks, sha256 783a6cfc7be149e0c131f48bbd9fde207dd0cfcc990c416b03715bed0a3898cb)",
+  "program": {
+    "code": "finance/answer.py at the commit freezing this file",
+    "steps": "PlanFinance (1-3 requirements and an answer kind) -> FinanceAnswer over the top five chunks (evidence = table cell by passage and row, or verbatim quote; arithmetic as an expression over evidence ids) -> code checks (cells exist in the cited row, quotes verbatim, every requirement covered, numbers parsed, expression evaluated by a closed parser, span answers present in the evidence or its header rows) -> VerifyFinance (evidence is the right line item, period and context)",
+    "model": "openrouter/google/gemma-4-31b-it, temperature 0, JSON mode, provider.require_parameters, at most 4 calls and 4,096 completion tokens per question",
+    "scoring": "TAT-QA-style: numbers equal after rounding to two decimals; spans by token F1; multi-span joined; abstentions score zero (finance/transfer.py tatqa_score)"
+  },
+  "arms": {
+    "base": "top five of the pooled corpus by BAAI/bge-small-en-v1.5 revision 5c38ec7c (sentence-transformers, CPU)",
+    "tuned": "top five by the Phase 12b fine-tuned model, seed 0, model.safetensors sha256 0a49be6fb0ff228472678d54fc3a7de3538ec3a8c314db5943d38b5fc618dba0",
+    "own": "top five (base model) within the question's own context: a generation ceiling, not part of the gate"
+  },
+  "gepa": {
+    "data": "600 TAT-QA train questions (lowest SHA-256 of uid) with base top-five chunks; 450 train / 150 validation; sha256 7b85816a3a524455bec2d74da17b7694cd3de087a11f8d05c1f30409979e1b00",
+    "targets": ["PlanFinance", "FinanceAnswer"],
+    "frozen": ["VerifyFinance", "all code checks", "retrieval"],
+    "settings": "max_metric_calls 1500, reflection openrouter/deepseek/deepseek-v4-flash-0731 (temperature 1.0), minibatch 3, pareto, round robin, merge, seed 0; Modal CPU",
+    "metric": "TAT-QA F1 with feedback: recorded abstention reason, reference answer, reference derivation and scale, and which passages hold the gold evidence"
+  },
+  "dev_selection": "Hand-written vs GEPA instructions on the 100 dev questions with the lowest SHA-256 of uid, arms base and tuned, 3 fresh draws each (DSPy cache off). Adopt the GEPA instructions only if their draw-averaged F1, pooled over both arms, exceeds the hand-written instructions by more than 0.01. Recorded in results before any test question is used.",
+  "test": "Run once: the 300 test questions with the lowest SHA-256 of uid, arms tuned, base and own, 3 fresh draws each with the selected instructions.",
+  "gate": {
+    "f1": "paired 95% bootstrap interval (10,000 resamples, seed 0) of per-question F1 averaged over draws, tuned minus base, lies entirely above zero",
+    "decision": "Adopt the fine-tuned embedder for the finance answer path only if it holds."
+  },
+  "also_reported": [
+    "own-context ceiling",
+    "EM, answered rate and F1 when answered per arm",
+    "wrong-context rate: answered questions whose evidence comes from another report",
+    "gold chunk among the five passages",
+    "F1 by answer type, and for questions identifying their report vs generic (frozen labels)",
+    "abstention reasons",
+    "reference: the Phase 10 HotpotQA program on own-context dev passages scored 27.7% F1 (Phase 12a); this program's own-context dev F1 is reported alongside"
+  ],
+  "spend_cap_usd": 6
+}

@@ -63,6 +63,20 @@ def main() -> None:
         "--instructions", type=Path, default=Path("results/phase10/instructions.json")
     )
 
+    fin = commands.add_parser("finance", help="finance answer path over open-corpus TAT-QA")
+    fin.add_argument("step", choices=("run", "prepare-gepa", "optimize"))
+    fin.add_argument("--data", type=Path, default=Path("runs/tatqa"))
+    fin.add_argument("--output", type=Path, required=True)
+    fin.add_argument("--arms", nargs="+", default=["own", "base", "tuned"])
+    fin.add_argument("--split", choices=("dev", "test"), default="dev")
+    fin.add_argument("--size", type=int, default=100)
+    fin.add_argument("--draws", type=int, default=1)
+    fin.add_argument("--instructions", type=Path)
+    fin.add_argument("--cache", action="store_true", help="DSPy response cache (dev only)")
+    fin.add_argument("--ledger", type=Path, default=Path("runs/finance/ledger.sqlite"))
+    fin.add_argument("--cap", type=float, default=6.0, help="USD for this ledger")
+    fin.add_argument("--max-metric-calls", type=int, default=1500)
+
     train = commands.add_parser("train", help="run the synthetic CPU experiment")
     train.add_argument("--output", type=Path, default=Path("runs/example"))
     train.add_argument("--seed", type=int, default=42)
@@ -132,6 +146,43 @@ def main() -> None:
         from .experiments.report import compare_runs
 
         print(compare_runs(args.baseline, args.candidate, args.output))
+        return
+
+    if args.command == "finance":
+        from .finance import endtoend
+        from .finance import optimize as finance_gepa
+
+        if args.step == "prepare-gepa":
+            print(finance_gepa.prepare(args.data, args.output))
+        elif args.step == "optimize":
+            report = finance_gepa.optimize(
+                args.data, args.output, args.ledger, args.cap, args.max_metric_calls
+            )
+            print({k: report[k] for k in ("baseline_val_f1", "best_val_f1", "changed")})
+        else:
+            if args.split == "test" and args.cache:
+                raise SystemExit("Test draws must be fresh: no --cache")
+            report = endtoend.run(
+                args.data,
+                args.output,
+                args.arms,
+                args.split,
+                args.size,
+                args.draws,
+                args.ledger,
+                args.cap,
+                args.instructions,
+                args.cache,
+            )
+            print(
+                json.dumps(
+                    {
+                        a: {k: v for k, v in d.items() if k != "reasons"}
+                        for a, d in report["arms"].items()
+                    },
+                    indent=1,
+                )
+            )
         return
 
     if args.command == "tatqa":
