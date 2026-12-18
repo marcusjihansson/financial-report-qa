@@ -24,6 +24,13 @@ train = [
 cloud = [
     "modal>=1,<2",
 ]
+finetune = [
+    "accelerate>=1.16,<2",
+    "datasets>=5,<6",
+    "numpy>=1.26",
+    "sentence-transformers>=6.3,<7",
+    "torch>=2.6,<3",
+]
 serve = [
     "fastapi>=0.115,<1",
     "httpx>=0.28,<1",

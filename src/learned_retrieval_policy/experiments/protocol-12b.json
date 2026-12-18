@@ -1,0 +1,36 @@
+{
+  "version": "finance-12b",
+  "frozen": "2026-12-18, before any GPU training run and before any use of the TAT-QA test questions",
+  "question": "Does a contrastive Matryoshka fine-tune of bge-small-en-v1.5 on TAT-QA train improve open-corpus retrieval of TAT-QA evidence?",
+  "corpus": "Phase 12a pooled corpus: every context of train, dev and test, 15,910 chunks, sha256 783a6cfc7be149e0c131f48bbd9fde207dd0cfcc990c416b03715bed0a3898cb; gold chunks as in protocol finance-12a",
+  "base": {"model": "BAAI/bge-small-en-v1.5", "revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a", "licence": "MIT", "engine": "sentence-transformers 6.3.0, the same code path as the fine-tuned models"},
+  "training_data": {
+    "source": "TAT-QA train only: 13,215 questions, 17,643 (question, gold chunk) rows; no synthetic or EDGAR data",
+    "hard_negatives": "one per row, mined with the base model from train-context chunks: never the question's own context, never a chunk containing a gold answer string of 4+ characters (years excepted); first choice a random one of the first 10 base top-50 candidates scoring below 0.95 x the positive; otherwise a random eligible chunk from base ranks 20-70",
+    "triplets_sha256": "9c00f05fe2ec153640cef8c82600a799d2effb6a2b611dfa3de0b89cba8b2547",
+    "mining_seed": 0
+  },
+  "training": {
+    "loss": "MatryoshkaLoss(MultipleNegativesRankingLoss), dims 384/256/128/64, equal weights",
+    "batches": "64 rows, no duplicate texts within a batch",
+    "schedule": "2 epochs, linear decay, 10% warmup, bf16 on GPU, max sequence length 512",
+    "grid": {"learning_rate": [2e-5, 5e-5], "negatives": ["mined", "in-batch only"]},
+    "seeds": [0, 1, 2],
+    "hardware": "Modal L4 GPU, image from uv.lock plus the PyPI CUDA build of torch 2.15.0"
+  },
+  "selection": "On the 1,668 dev questions: the grid cell with the highest recall@5 at 384 dimensions, averaged over its three seeds. Recorded and committed in results/phase12b/selection.json before any test evaluation.",
+  "gate": {
+    "metric": "recall@5 of all gold chunks over the pooled corpus, 384 dimensions",
+    "rule": "for each of the three seeds of the selected cell, the paired 95% bootstrap interval (10,000 resamples, seed 0) of fine-tuned minus base recall@5 on all 1,663 test questions lies entirely above zero",
+    "decision": "Adopt the fine-tuned embedder for later phases only if all three seeds pass. The test split is scored once."
+  },
+  "also_reported": [
+    "recall@1/3/10, nDCG@10, right-context@10 for base and each seed",
+    "the subset of test questions labelled as identifying their report by the frozen Phase 12a labeller (labels made before scoring)",
+    "excluding test questions whose lowercased text equals a train question, and questions from test contexts whose table also appears in train",
+    "Matryoshka dimensions 256/128/64 against the base model truncated the same way",
+    "BM25 and dense+BM25 RRF baselines on test",
+    "GPU seconds and list-price cost"
+  ],
+  "gpu_budget_usd": 20
+}

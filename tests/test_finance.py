@@ -87,3 +87,22 @@ class FinanceTests(unittest.TestCase):
         self.assertGreater(tatqa_score("EBIT and NPAT", ["EBIT", "NPAT"])[1], 0.5)
         rows = [{"id": str(i)} for i in range(10)]
         self.assertEqual(subset(rows, 4), subset(list(reversed(rows)), 4))
+
+
+@unittest.skipUnless(find_spec("numpy"), "Requires numpy")
+class FinetuneHelperTests(unittest.TestCase):
+    def test_paired_gate_statistic_and_truncation(self):
+        import numpy as np
+
+        from learned_retrieval_policy.finance.finetune import _unit, paired
+
+        base = [{"id": str(i), "recall@5": 0.0} for i in range(20)]
+        tuned = [{"id": str(i), "recall@5": float(i % 2)} for i in range(20)]
+        result = paired(base, list(reversed(tuned)))
+        self.assertEqual((result["n"], result["delta"]), (20, 0.5))
+        self.assertGreater(result["ci"][0], 0)
+        only = paired(base, tuned, keep=lambda i: int(i) < 4)
+        self.assertEqual((only["n"], only["tuned"]), (4, 0.5))
+        truncated = _unit(np.array([[3.0, 4.0, 12.0], [0.0, 0.0, 0.0]])[:, :2])
+        self.assertTrue(np.allclose(truncated[0], [0.6, 0.8]))
+        self.assertTrue(np.all(np.isfinite(truncated)))
