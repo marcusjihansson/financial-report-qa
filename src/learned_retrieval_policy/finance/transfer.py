@@ -107,15 +107,17 @@ def specificity_signature():
 
 
 def label_specificity(data: Path, output: Path, ledger: Path, cap: float, split: str = "dev"):
-    """One Gemma label per question; written to specificity.json."""
+    """One Gemma label per question; written to specificity.json.
+
+    Labels describe the question text only (no answers or retrieval), so protocol finance-12b
+    labels the test questions too, before any test scoring.
+    """
     import dspy
 
     from ..experiments.spending import MeteredGemma
     from ..reasoning.optimize import TASK_MODEL
     from ..reasoning.provider import Abstain, DSPyProvider
 
-    if split == "test":
-        raise ValueError("The test split is reserved for the Phase 12b gate")
     _, questions = tatqa.load(data)
     predictor = dspy.Predict(specificity_signature())
     meter = MeteredGemma(
@@ -127,11 +129,16 @@ def label_specificity(data: Path, output: Path, ledger: Path, cap: float, split:
     labels, failures = {}, Counter()
 
     def one(q):
-        try:
-            out, _ = provider.predict("Spec", question=q["question"])
-            return q["id"], bool(out["identifies_source"])
-        except (Abstain, KeyError) as exc:
-            return q["id"], str(exc) or type(exc).__name__
+        failure = None
+        for _ in range(2):  # one retry: empty or unparseable responses are provider noise
+            try:
+                out, _ = provider.predict("Spec", question=q["question"])
+                return q["id"], bool(out["identifies_source"])
+            except Abstain as exc:
+                failure = str(exc)
+            except Exception as exc:  # noqa: BLE001 - counted in the report, never dropped
+                failure = type(exc).__name__
+        return q["id"], failure
 
     with ThreadPoolExecutor(8) as pool:
         for uid, value in pool.map(one, questions[split]):

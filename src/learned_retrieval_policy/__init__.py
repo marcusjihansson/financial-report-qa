@@ -57,6 +57,7 @@ def main() -> None:
     finance.add_argument("--data", type=Path, default=Path("runs/tatqa"))
     finance.add_argument("--output", type=Path, default=Path("runs/phase12a/dev"))
     finance.add_argument("--ledger", type=Path, default=Path("runs/phase12a/ledger.sqlite"))
+    finance.add_argument("--split", choices=("dev", "test"), default="dev", help="specificity only")
     finance.add_argument("--cap", type=float, default=3.0, help="USD for this ledger")
     finance.add_argument(
         "--instructions", type=Path, default=Path("results/phase10/instructions.json")
@@ -140,7 +141,9 @@ def main() -> None:
             baseline.run(args.data, args.output)
             print((args.output / "baseline.md").read_text())
         elif args.step == "specificity":
-            report = transfer.label_specificity(args.data, args.output, args.ledger, args.cap)
+            report = transfer.label_specificity(
+                args.data, args.output, args.ledger, args.cap, args.split
+            )
             print(f"identifying {report['identifying_share']:.1%}, failures {report['failures']}")
         else:
             report = transfer.transfer(
