@@ -322,6 +322,16 @@ learned-retrieval-policy tatqa specificity    # Gemma labels (OPENROUTER_API_KEY
 learned-retrieval-policy tatqa transfer
 ```
 
+### Phase 12b: fine-tuning a finance embedder
+
+A contrastive Matryoshka fine-tune of `bge-small-en-v1.5` on 17,643 TAT-QA training pairs with mined hard negatives, on Modal L4 GPUs for about $1. On 1,663 preregistered test questions over the pooled corpus, **recall@5 rose from 33.2% to 51.1%** (+17.9 points, 95% CI +15.8 to +19.9), with all three seeds passing the gate. The gain holds when questions overlapping the training data are excluded. The fine-tuned model at 64 dimensions (45.4%) beats the base model at 384 (33.2%), and BM25 fusion no longer adds anything. Details: [model card and results](results/phase12b/README.md).
+
+```sh
+uv run --extra finetune python -c "from pathlib import Path; from learned_retrieval_policy.finance import finetune; finetune.mine(Path('runs/tatqa'), Path('runs/phase12b/triplets.jsonl'))"
+modal run modal_finetune.py --stage dev     # 12 fits + base on L4 GPUs
+modal run modal_finetune.py --stage test --run-id <id>   # after committing results/phase12b/selection.json
+```
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:
