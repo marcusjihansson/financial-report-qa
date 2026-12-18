@@ -332,6 +332,14 @@ modal run modal_finetune.py --stage dev     # 12 fits + base on L4 GPUs
 modal run modal_finetune.py --stage test --run-id <id>   # after committing results/phase12b/selection.json
 ```
 
+### Finance answer path: does better retrieval give better answers?
+
+A new answer program for financial reports plans 1–3 requirements, cites table cells or verbatim quotes, and computes arithmetic in code from an expression over the cited cells, so every number traces back to the report. On 300 preregistered TAT-QA test questions over the pooled corpus, with three draws per arm, **the Phase 12b fine-tuned embedder raised answer F1 from 27.1% to 40.3% (+13.1 points, 95% CI +8.9 to +17.5)**. With the question's own context the program reaches 74.1%. The same comparison on dev showed only about +3 points, so the size is uncertain. The main remaining failure: 41% of answers cite another company's report, because most TAT-QA questions do not name their company. Details: [finance results](results/finance/README.md).
+
+```sh
+learned-retrieval-policy finance run --arms tuned base own --split dev --size 100 --draws 3 --output runs/finance/dev
+```
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:

@@ -1,0 +1,181 @@
+{
+  "gate": {
+    "n": 300,
+    "base": 0.2714922208908692,
+    "tuned": 0.4026583287643535,
+    "delta": 0.1311661078734843,
+    "ci": [
+      0.08899265224752775,
+      0.1750467353293231
+    ],
+    "passes": true
+  },
+  "identifying": {
+    "n": 22,
+    "base": 0.5707070707070707,
+    "tuned": 0.5707070707070707,
+    "delta": 5.046468293750712e-18,
+    "ci": [
+      -0.13636363636363635,
+      0.1515151515151515
+    ]
+  },
+  "generic": {
+    "n": 278,
+    "base": 0.24781334788383172,
+    "tuned": 0.3893595074595341,
+    "delta": 0.14154615957570246,
+    "ci": [
+      0.09768295658737873,
+      0.1868898488025486
+    ]
+  },
+  "own_vs_tuned": {
+    "n": 300,
+    "tuned": 0.4026583287643535,
+    "own": 0.7408913982924719,
+    "delta": 0.33823306952811855,
+    "ci": [
+      0.2855639064437177,
+      0.3918501490988533
+    ]
+  },
+  "arms": {
+    "tuned": {
+      "f1": 0.4026583287643535,
+      "em": 0.3333333333333333,
+      "answered": 0.7322222222222222,
+      "f1_when_answered": 0.5499127403458545,
+      "wrong_context_when_answered": 0.41274658573596357,
+      "gold_retrieved": 0.5966666666666667,
+      "reasons": {
+        "stop": 659,
+        "missing_support": 153,
+        "unsupported_claim": 30,
+        "cell_mismatch": 16,
+        "invalid_output": 11,
+        "invalid_expression": 8,
+        "missing_answer": 7,
+        "quote_mismatch": 5,
+        "answer_not_in_evidence": 3,
+        "invalid_answer": 3,
+        "uncovered_requirement": 3,
+        "non_numeric_evidence": 2
+      },
+      "by_answer_type": {
+        "arithmetic": 0.3791348600508906,
+        "count": 0.23809523809523808,
+        "multi-span": 0.42935199720914,
+        "span": 0.4286072574394026
+      }
+    },
+    "base": {
+      "f1": 0.2714922208908692,
+      "em": 0.22555555555555556,
+      "answered": 0.6211111111111111,
+      "f1_when_answered": 0.43710733238243704,
+      "wrong_context_when_answered": 0.5599284436493739,
+      "gold_retrieved": 0.38333333333333336,
+      "reasons": {
+        "stop": 559,
+        "missing_support": 224,
+        "unsupported_claim": 49,
+        "invalid_expression": 22,
+        "invalid_output": 13,
+        "answer_not_in_evidence": 8,
+        "cell_mismatch": 7,
+        "quote_mismatch": 5,
+        "uncovered_requirement": 4,
+        "non_numeric_evidence": 4,
+        "invalid_answer": 3,
+        "invalid_evidence": 2
+      },
+      "by_answer_type": {
+        "arithmetic": 0.20610687022900764,
+        "count": 0.0,
+        "multi-span": 0.29087301587301584,
+        "span": 0.35092414452737813
+      }
+    },
+    "own": {
+      "f1": 0.740891398292472,
+      "em": 0.6588888888888889,
+      "answered": 0.8711111111111111,
+      "f1_when_answered": 0.8505130847745215,
+      "wrong_context_when_answered": 0.0,
+      "gold_retrieved": 0.9933333333333333,
+      "reasons": {
+        "stop": 784,
+        "invalid_output": 27,
+        "unsupported_claim": 23,
+        "cell_mismatch": 18,
+        "invalid_expression": 17,
+        "missing_support": 11,
+        "answer_not_in_evidence": 6,
+        "quote_mismatch": 6,
+        "non_numeric_evidence": 5,
+        "invalid_evidence": 2,
+        "invalid_plan": 1
+      },
+      "by_answer_type": {
+        "arithmetic": 0.7404580152671756,
+        "count": 1.0,
+        "multi-span": 0.8142233560090703,
+        "span": 0.7024466003883506
+      }
+    }
+  },
+  "by_type": {
+    "arithmetic": {
+      "n": 131,
+      "base": 0.20610687022900764,
+      "tuned": 0.37913486005089053,
+      "delta": 0.17302798982188297,
+      "ci": [
+        0.10687022900763359,
+        0.24173027989821882
+      ]
+    },
+    "count": {
+      "n": 7,
+      "base": 0.0,
+      "tuned": 0.23809523809523808,
+      "delta": 0.23809523809523808,
+      "ci": [
+        0.0,
+        0.5238095238095238
+      ]
+    },
+    "multi-span": {
+      "n": 40,
+      "base": 0.29087301587301584,
+      "tuned": 0.42935199720914,
+      "delta": 0.13847898133612419,
+      "ci": [
+        0.04642857142857143,
+        0.24377258852258848
+      ]
+    },
+    "span": {
+      "n": 122,
+      "base": 0.35092414452737813,
+      "tuned": 0.4286072574394026,
+      "delta": 0.07768311291202445,
+      "ci": [
+        0.012138456615077219,
+        0.14580768960980572
+      ]
+    }
+  },
+  "spend": {
+    "attempts": 11619,
+    "reported_usd": 1.2918421292,
+    "unpriced": 79,
+    "including_reservations_usd": 1.6034877291999992,
+    "by_program_usd": {
+      "FinanceAnswer": 0.9766294879999995,
+      "PlanFinance": 0.3643687729999993,
+      "VerifyFinance": 0.2624894682000006
+    }
+  }
+}
