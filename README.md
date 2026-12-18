@@ -312,6 +312,16 @@ learned-retrieval-policy replay --protocol v4 --split test --draw 0 \
 learned-retrieval-policy compare-instructions --baseline runs/b-{0,1,2} --candidate runs/c-{0,1,2}
 ```
 
+### Phase 12a: finance retrieval benchmark (TAT-QA)
+
+All 2,756 TAT-QA contexts (CC BY 4.0) are pooled into one 15,910-chunk corpus, so each question must find its evidence among every company's tables and paragraphs. On 1,668 dev questions, dense BGE-small reaches **29.1% recall@3**, below BM25 (34.6%); a hybrid reaches 37.0%. Searching only the question's own context gives 92%. Only 7.6% of questions name something particular to one report, so part of the gap is ambiguity no retriever can fix; on those identifying questions dense recall@3 is 63.5%. The Phase 10 prompts did not transfer (−3.6 F1): the two-fact planner rejects about half of TAT-QA questions. Details: [Phase 12a results](results/phase12a/README.md).
+
+```sh
+learned-retrieval-policy tatqa baseline       # downloads the pinned data, no API key needed
+learned-retrieval-policy tatqa specificity    # Gemma labels (OPENROUTER_API_KEY)
+learned-retrieval-policy tatqa transfer
+```
+
 ## Serve the policy
 
 After training, start the FastAPI server from the repository root:

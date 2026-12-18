@@ -1,0 +1,84 @@
+{
+  "arms": {
+    "baseline": {
+      "em": 0.24444444444444444,
+      "f1": 0.2766382974147202,
+      "answered": 0.43555555555555553,
+      "f1_per_draw": [
+        0.25494208930184536,
+        0.28790505226480834,
+        0.2870677506775068
+      ],
+      "reasons": {
+        "not_two_facets": 221,
+        "stop": 196,
+        "unsupported_claim": 11,
+        "missing_support": 8,
+        "unsupported_answer": 5,
+        "quote_mismatch": 4,
+        "invalid_output": 3,
+        "unknown_citation": 2
+      }
+    },
+    "optimized": {
+      "em": 0.21555555555555556,
+      "f1": 0.24078203639179246,
+      "answered": 0.4,
+      "f1_per_draw": [
+        0.22395663956639567,
+        0.2410994967092528,
+        0.257289972899729
+      ],
+      "reasons": {
+        "not_two_facets": 238,
+        "stop": 180,
+        "unsupported_claim": 24,
+        "missing_support": 6,
+        "unsupported_answer": 2
+      }
+    }
+  },
+  "by_answer_type": {
+    "span": {
+      "n": 62,
+      "baseline": 0.1145072309018021,
+      "optimized": 0.07178449664680979
+    },
+    "multi-span": {
+      "n": 22,
+      "baseline": 0.21498316498316497,
+      "optimized": 0.18181818181818182
+    },
+    "arithmetic": {
+      "n": 63,
+      "baseline": 0.455026455026455,
+      "optimized": 0.43915343915343913
+    },
+    "count": {
+      "n": 3,
+      "baseline": 0.3333333333333333,
+      "optimized": 0.0
+    }
+  },
+  "f1_delta": -0.035856261022927695,
+  "f1_delta_ci": [
+    -0.07818930776014106,
+    0.0031948853615520207
+  ],
+  "questions": 150,
+  "draws": 3,
+  "passages": "dense top three within the question's own context",
+  "instructions_sha256": "735d585f56dd6184e1af8f4eb57480e3f24a051ed63a4ed98aee5f3f770c5779",
+  "spend": {
+    "attempts": 3427,
+    "reported_usd": 0.2739067282000005,
+    "unpriced": 3,
+    "including_reservations_usd": 0.2855281282000006,
+    "by_program_usd": {
+      "DecomposeQuery": 0.08291973900000002,
+      "GroundedAnswer": 0.09020619900000013,
+      "Spec": 0.0745247099999999,
+      "VerifyEvidence": 0.0378774802
+    }
+  }
+}
