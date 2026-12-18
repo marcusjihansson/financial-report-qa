@@ -207,7 +207,9 @@ def evaluate(
     result = {"split": split, "chunks": len(chunks), "encode_seconds": seconds, "dims": {}}
     for dim in DIMS:
         docs = _unit(corpus[:, :dim])
-        top = np.argsort(-(_unit(asked[:, :dim]) @ docs.T), axis=1, kind="stable")[:, :20]
+        top = np.argsort(-(_unit(asked[:, :dim]) @ docs.T), axis=1, kind="stable")[:, :100]
+        if dim == DIMS[0]:  # kept for fusion with BM25
+            result["ranked"] = {q["id"]: [ids[i] for i in row] for q, row in zip(queries, top)}
         result["dims"][str(dim)] = [
             {"id": q["id"], **metrics([ids[i] for i in row], q["gold"], q["doc"])}
             for q, row in zip(queries, top, strict=True)
@@ -235,3 +237,123 @@ def paired(base: list[dict], tuned: list[dict], key: str = f"recall@{GATE_K}", k
 
 def summary(rows: list[dict]) -> dict:
     return {k: float(np.mean([r[k] for r in rows])) for k in rows[0] if k != "id"}
+
+
+def _cell(name: str) -> str:
+    return name.rsplit("-s", 1)[0]
+
+
+def select(run: Path, output: Path) -> dict:
+    """Protocol finance-12b selection: best mean dev recall@5 (384 dims) over three seeds."""
+    base = json.loads((run / "base-dev.json").read_text())["result"]["dims"]["384"]
+    fits = {p.stem: json.loads(p.read_text()) for p in sorted(run.glob("lr*.json"))}
+    cells: dict[str, list[float]] = {}
+    seeds = {}
+    for name, fit in fits.items():
+        rows = fit["dev"]["dims"]["384"]
+        value = summary(rows)[f"recall@{GATE_K}"]
+        cells.setdefault(_cell(name), []).append(value)
+        seeds[name] = {
+            "recall@5": value,
+            "vs_base": paired(base, rows),
+            "train_loss": fit["train"]["train_loss"],
+            "train_seconds": fit["train"]["train_seconds"],
+        }
+    means = {cell: float(np.mean(v)) for cell, v in cells.items() if len(v) == 3}
+    best = max(sorted(means), key=means.get)
+    gpu = json.loads((run / "gpu.json").read_text())
+    selection = {
+        "protocol": "finance-12b",
+        "run_id": run.name,
+        "base_dev_recall@5": summary(base)[f"recall@{GATE_K}"],
+        "cells": {c: {"mean_recall@5": m, "seeds": cells[c]} for c, m in means.items()},
+        "selected": best,
+        "models": sorted(n for n in fits if _cell(n) == best),
+        "per_seed": seeds,
+        "gpu": gpu,
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(selection, indent=2))
+    return selection
+
+
+def test_report(run: Path, data: Path, labels: Path, output: Path) -> dict:
+    """The gate and every protocol view on test, from per-question rows scored on Modal."""
+    from ..search.sparse import BM25Index
+    from .baseline import DEPTH, rrf
+
+    chunks, questions = tatqa.load(data)
+    selection = json.loads((output / "selection.json").read_text())
+    test = run / "test"
+    base = json.loads((test / "base.json").read_text())["result"]["dims"]
+    tuned = {
+        m: json.loads((test / f"{m}.json").read_text())["result"]["dims"]
+        for m in selection["models"]
+    }
+    queries = {q["id"]: q for q in questions["test"] if q["gold"]}
+    identifying = {k for k, v in json.loads(labels.read_text())["labels"].items() if v}
+    train_text = {q["question"].lower() for q in questions["train"]}
+    train_tables = {c["text"] for c in chunks if c["split"] == "train" and c["kind"] == "table"}
+    shared_docs = {
+        c["doc"]
+        for c in chunks
+        if c["split"] == "test" and c["kind"] == "table" and c["text"] in train_tables
+    }
+    overlap = {
+        k
+        for k, q in queries.items()
+        if q["question"].lower() in train_text or q["doc"] in shared_docs
+    }
+    views = {
+        "all": None,
+        "identifying": lambda i: i in identifying,
+        "excluding_train_overlap": lambda i: i not in overlap,
+    }
+    report = {
+        "protocol": "finance-12b",
+        "selected": selection["selected"],
+        "n": len(queries),
+        "identifying": len(identifying & queries.keys()),
+        "train_overlap_excluded": len(overlap),
+        "gate": {},
+        "views": {},
+        "dims": {},
+        "base": summary(base["384"]),
+        "tuned": {m: summary(rows["384"]) for m, rows in tuned.items()},
+    }
+    for model, dims in tuned.items():
+        result = paired(base["384"], dims["384"])
+        report["gate"][model] = {**result, "passes": result["ci"][0] > 0}
+        report["views"][model] = {
+            v: paired(base["384"], dims["384"], keep=k) for v, k in views.items()
+        }
+        report["dims"][model] = {d: paired(base[d], dims[d]) for d in dims}
+    report["passes_gate"] = all(g["passes"] for g in report["gate"].values())
+
+    # Lexical baselines on the same test questions; RRF with base and with each tuned model.
+    ids = [c["id"] for c in chunks]
+    index = BM25Index([c["text"] for c in chunks])
+    order = [q for q in questions["test"] if q["gold"]]
+    sparse = {q["id"]: [ids[i] for i, _ in index.search(q["question"], DEPTH)] for q in order}
+    report["bm25"] = summary(
+        [{"id": q["id"], **metrics(sparse[q["id"]], q["gold"], q["doc"])} for q in order]
+    )
+    position = {c: i for i, c in enumerate(ids)}
+
+    def hybrid(ranked):
+        rows = []
+        for q in order:
+            fused = rrf(
+                [position[c] for c in ranked[q["id"]]], [position[c] for c in sparse[q["id"]]]
+            )
+            rows.append({"id": q["id"], **metrics([ids[i] for i in fused], q["gold"], q["doc"])})
+        return rows
+
+    base_ranked = json.loads((test / "base.json").read_text())["result"]["ranked"]
+    report["hybrid"] = {"base": summary(hybrid(base_ranked))}
+    for model in tuned:
+        ranked = json.loads((test / f"{model}.json").read_text())["result"]["ranked"]
+        report["hybrid"][model] = summary(hybrid(ranked))
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "test.json").write_text(json.dumps(report, indent=2))
+    return report
