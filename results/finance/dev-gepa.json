@@ -1,0 +1,71 @@
+{
+  "split": "dev",
+  "questions": 100,
+  "draws": 3,
+  "arms": {
+    "base": {
+      "f1": 0.3082898656898657,
+      "em": 0.24333333333333335,
+      "answered": 0.6033333333333334,
+      "f1_when_answered": 0.510977677939004,
+      "wrong_context_when_answered": 0.5359116022099447,
+      "gold_retrieved": 0.4,
+      "reasons": {
+        "stop": 181,
+        "missing_support": 78,
+        "unsupported_claim": 14,
+        "uncovered_requirement": 6,
+        "invalid_expression": 5,
+        "answer_not_in_evidence": 4,
+        "invalid_plan": 3,
+        "invalid_output": 3,
+        "quote_mismatch": 2,
+        "cell_mismatch": 2,
+        "missing_answer": 2
+      },
+      "by_answer_type": {
+        "arithmetic": 0.2962962962962963,
+        "count": 0.0,
+        "multi-span": 0.35724867724867726,
+        "span": 0.31120315581854036
+      }
+    },
+    "tuned": {
+      "f1": 0.33306613756613757,
+      "em": 0.27666666666666667,
+      "answered": 0.5733333333333334,
+      "f1_when_answered": 0.5809293097083795,
+      "wrong_context_when_answered": 0.4186046511627907,
+      "gold_retrieved": 0.62,
+      "reasons": {
+        "stop": 172,
+        "missing_support": 84,
+        "unsupported_claim": 16,
+        "cell_mismatch": 11,
+        "invalid_expression": 4,
+        "invalid_output": 4,
+        "answer_not_in_evidence": 3,
+        "invalid_plan": 3,
+        "invalid_answer": 3
+      },
+      "by_answer_type": {
+        "arithmetic": 0.32592592592592595,
+        "count": 0.0,
+        "multi-span": 0.4958730158730159,
+        "span": 0.2872269705603039
+      }
+    }
+  },
+  "instructions_sha256": "8a13b45f71b23600d0f2815da28e03845b1f5325b5d84b3cc0dccc710ea0fec6",
+  "spend": {
+    "attempts": 4115,
+    "reported_usd": 0.4496455620000003,
+    "unpriced": 28,
+    "including_reservations_usd": 0.5563277620000001,
+    "by_program_usd": {
+      "FinanceAnswer": 0.3199344521999999,
+      "PlanFinance": 0.13335279480000006,
+      "VerifyFinance": 0.10304051499999997
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "version": "finance-gepa-v1",
+  "task_model": "openrouter/google/gemma-4-31b-it",
+  "reflection_model": "openrouter/deepseek/deepseek-v4-flash-0731",
+  "dspy": "3.5.0",
+  "data_sha256": "7b85816a3a524455bec2d74da17b7694cd3de087a11f8d05c1f30409979e1b00",
+  "train": 450,
+  "val": 150,
+  "max_metric_calls": 1500,
+  "total_metric_calls": 1629,
+  "candidates": 8,
+  "best_idx": 7,
+  "val_aggregate_scores": [
+    0.23671357215064556,
+    0.22520444126613967,
+    0.2147706835837142,
+    0.21143151835435256,
+    0.2108286125024081,
+    0.23318161709170857,
+    0.22186289057947153,
+    0.2531957322277911
+  ],
+  "baseline_val_f1": 0.23671357215064556,
+  "best_val_f1": 0.2531957322277911,
+  "parents": [
+    [
+      null
+    ],
+    [
+      0
+    ],
+    [
+      0
+    ],
+    [
+      2
+    ],
+    [
+      3
+    ],
+    [
+      1
+    ],
+    [
+      5
+    ],
+    [
+      0
+    ]
+  ],
+  "changed": [
+    "PlanFinance"
+  ],
+  "spend": {
+    "attempts": 4306,
+    "reported_usd": 0.40212312359999874,
+    "unpriced": 35,
+    "including_reservations_usd": 0.5385309236000005,
+    "by_program_usd": {
+      "FinanceAnswer": 0.286819005,
+      "PlanFinance": 0.15251523320000007,
+      "VerifyFinance": 0.04569291999999999,
+      "reflection": 0.05350376539999999
+    }
+  }
+}

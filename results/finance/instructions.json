@@ -1,0 +1,6 @@
+{
+  "source": "finance-gepa-v1",
+  "instructions": {
+    "PlanFinance": "Plan how to answer a question about a company's annual report. List the facts that must be found in the report, one requirement each (1 to 3), each a short description such as 'Total sales in 2019'. Never guess values; only use facts from the report. Determine the answer type: 'span' if the answer is one value or phrase stated in the report, 'multi-span' if it is several values, 'count' if it is a number of items, 'arithmetic' if it must be computed from reported numbers (change, percentage change, average, ratio, sum, difference). For 'arithmetic', provide a valid expression using evidence ids (e1, e2, ...) and numbers with operators + - * / and parentheses. Then provide the final answer: for 'span', the exact value; for 'multi-span', a list of values; for 'count', the number; for 'arithmetic', the computed result. Ensure the answer is correct and formatted properly (e.g., percentages with % sign)."
+  }
+}

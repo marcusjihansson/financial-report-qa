@@ -1,0 +1,41 @@
+{
+  "protocol": "finance-answer-v1",
+  "rule": "adopt GEPA instructions only if pooled draw-averaged dev F1 (arms base and tuned, 100 questions, 3 draws) exceeds hand-written by more than 0.01",
+  "hand_written_f1": 0.3049,
+  "gepa_f1": 0.3207,
+  "difference": 0.0158,
+  "paired_by_arm": {
+    "base": {
+      "hand": 0.2892,
+      "gepa": 0.3083,
+      "delta": 0.0191,
+      "ci": [
+        -0.0026,
+        0.0434
+      ]
+    },
+    "tuned": {
+      "hand": 0.3207,
+      "gepa": 0.3331,
+      "delta": 0.0124,
+      "ci": [
+        -0.0158,
+        0.0408
+      ]
+    }
+  },
+  "selected": "gepa",
+  "instructions": "results/finance/instructions.json",
+  "instructions_sha256": "8a13b45f71b23600d0f2815da28e03845b1f5325b5d84b3cc0dccc710ea0fec6",
+  "changed_programs": [
+    "PlanFinance"
+  ],
+  "note": "The gain is small and its per-arm intervals include zero; the rule was fixed before the GEPA run. The GEPA planner text also describes outputs the planner does not produce (expression, final answer); the code ignores them.",
+  "dev_tuned_minus_base_hand": {
+    "delta": 0.0315,
+    "ci": [
+      -0.0435,
+      0.1045
+    ]
+  }
+}
