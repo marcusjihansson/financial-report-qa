@@ -1,0 +1,184 @@
+"""Phase N1: prepare dev inputs separately so the encoder leaves RAM before scaling."""
+
+import argparse
+import json
+import os
+import platform
+import resource
+from hashlib import sha256
+from importlib.resources import files
+from pathlib import Path
+from tempfile import TemporaryFile
+from time import perf_counter_ns
+
+import numpy as np
+
+from learned_retrieval_policy.search.index import DenseIndex, topk
+
+SPEC = json.loads(
+    files("learned_retrieval_policy.experiments").joinpath("protocol-native.json").read_text()
+)
+ROOT = Path("runs/finance")
+DOCS = ROOT / f"vectors-st-tuned-s0-{SPEC['corpus_sha256'][:12]}.npy"
+WORK = Path("runs/native")
+
+
+def stats(ns):
+    ms = np.asarray(ns) / 1e6
+    return {
+        "samples": len(ms),
+        "ms": dict(
+            zip(("p50", "p95", "p99"), np.percentile(ms, [50, 95, 99]).tolist(), strict=True)
+        ),
+        "queries_per_second": 1000 / float(ms.mean()),
+    }
+
+
+def prepare():
+    from learned_retrieval_policy.finance import endtoend, tatqa
+    from learned_retrieval_policy.finance.transfer import subset
+
+    chunks, questions = tatqa.load(Path("runs/tatqa"))
+    if tatqa.corpus_sha256(chunks) != SPEC["corpus_sha256"]:
+        raise ValueError("Unexpected corpus")
+    model = endtoend._model("tuned")
+    if not DOCS.exists():
+        np.save(
+            DOCS,
+            model.encode([c["text"] for c in chunks], batch_size=64, normalize_embeddings=True),
+        )
+    chosen = subset(questions["dev"], 128)
+    queries, elapsed = [], []
+    for q in chosen[:8] + chosen:
+        start = perf_counter_ns()
+        vector = model.encode(q["question"], normalize_embeddings=True)
+        elapsed.append(perf_counter_ns() - start)
+        queries.append(vector)
+    WORK.mkdir(parents=True, exist_ok=True)
+    np.save(WORK / "queries.npy", queries[8:])
+    info = {
+        "encoding": stats(elapsed[8:]),
+        "documents_sha256": sha256(DOCS.read_bytes()).hexdigest(),
+        "queries_sha256": sha256((WORK / "queries.npy").read_bytes()).hexdigest(),
+        "ids_sha256": sha256(json.dumps([q["id"] for q in chosen]).encode()).hexdigest(),
+    }
+    (WORK / "inputs.json").write_text(json.dumps(info, indent=2))
+    print(info)
+
+
+def expand(target, source):
+    rng = np.random.default_rng(42)
+    for start in range(0, len(target), 4096):
+        block = target[start : start + 4096]
+        block[:] = source[rng.integers(len(source), size=len(block))]
+        block += 0.01 * rng.standard_normal(block.shape, dtype=np.float32)
+        block /= np.linalg.norm(block, axis=1, keepdims=True)
+
+
+def profile(source, queries, real):
+    start = perf_counter_ns()
+    index = DenseIndex(source)
+    build_ms = (perf_counter_ns() - start) / 1e6
+    docs = index.matrix
+    samples = {key: [] for key in ("full", "partial", "dot", "sort", "topk", "rescore100")}
+    if real:
+        records = [{"embedding": row} for row in docs]
+        samples["store_stack"] = []
+
+    def full(q):
+        return np.argsort(-(docs @ q), kind="stable")[:5]
+
+    for q in queries[:8]:
+        full(q)
+        index.search(q)
+    for offset, q in enumerate(list(queries) * 3):
+        methods = [("full", full), ("partial", index.search)]
+        if (offset + offset // len(queries)) % 2:
+            methods.reverse()
+        outputs = []
+        for key, method in methods:
+            start = perf_counter_ns()
+            ids = method(q)
+            samples[key].append(perf_counter_ns() - start)
+            outputs.append(ids)
+        np.testing.assert_array_equal(*outputs)
+        # Isolated component times are diagnostics; gate timings above include the whole call.
+        start = perf_counter_ns()
+        scores = docs @ q
+        samples["dot"].append(perf_counter_ns() - start)
+        start = perf_counter_ns()
+        shortlist = np.argsort(-scores, kind="stable")[:100].copy()
+        samples["sort"].append(perf_counter_ns() - start)
+        start = perf_counter_ns()
+        topk(scores, 5)
+        samples["topk"].append(perf_counter_ns() - start)
+        start = perf_counter_ns()
+        shortlist[topk(docs[shortlist] @ q, 5)]
+        samples["rescore100"].append(perf_counter_ns() - start)
+        if real:
+            start = perf_counter_ns()
+            np.stack([record["embedding"] for record in records])
+            samples["store_stack"].append(perf_counter_ns() - start)
+    return {
+        "build_ms": build_ms,
+        "matrix_bytes": docs.nbytes,
+        "process_peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        "matched_top5": len(samples["full"]),
+        **{key: stats(values) for key, values in samples.items()},
+    }
+
+
+def benchmark(output):
+    from threadpoolctl import threadpool_info
+
+    info = json.loads((WORK / "inputs.json").read_text())
+    for path, key in ((DOCS, "documents_sha256"), (WORK / "queries.npy", "queries_sha256")):
+        if sha256(path.read_bytes()).hexdigest() != info[key]:
+            raise ValueError(f"Stale inputs: {path}")
+    docs, queries = np.load(DOCS), np.load(WORK / "queries.npy")
+    if docs.shape != (15910, 384) or queries.shape != (128, 384):
+        raise ValueError("Unexpected vector shapes")
+    blas = [p for p in threadpool_info() if p["user_api"] == "blas"]
+    if not blas or any(p["num_threads"] != 1 for p in blas):
+        raise RuntimeError("Set OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1")
+    cpu = next(
+        s.split(":")[1].strip()
+        for s in Path("/proc/cpuinfo").read_text().splitlines()
+        if s.startswith("model name")
+    )
+    results = {
+        "protocol": SPEC["version"],
+        "cpu": cpu,
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "blas": [{k: p[k] for k in ("internal_api", "version", "num_threads")} for p in blas],
+        **info,
+        "sizes": {},
+    }
+    for size in (len(docs), 100000, 1000000):
+        with TemporaryFile(dir=WORK) as tmp:
+            if size == len(docs):
+                source = docs
+            else:
+                source = np.memmap(tmp, dtype="f", mode="w+", shape=(size, 384))
+                expand(source, docs)
+                source.flush()
+            row = profile(source, queries, size == len(docs))
+            del source
+        results["sizes"][size] = row
+        print(size, row["full"]["ms"], row["partial"]["ms"], flush=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prepare", action="store_true")
+    parser.add_argument("--output", type=Path, default=WORK / "baseline.json")
+    args = parser.parse_args()
+    if os.getenv("OMP_NUM_THREADS") != "1":
+        parser.error("Use OMP_NUM_THREADS=1 for both stages")
+    if args.prepare:
+        prepare()
+    else:
+        benchmark(args.output)
