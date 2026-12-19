@@ -371,6 +371,8 @@ The second command uses your Modal account and may incur charges. Use the downlo
 
 [Phase N1: corpus search](results/phaseN/README.md) compares full sorting with deterministic NumPy partial top-k. Median search time fell from 1.33 to 0.71 ms on 15,910 TAT-QA vectors and from 106.77 to 36.84 ms on a synthetic million-vector workload. These timings exclude query encoding.
 
+[Phase N2: scalar C++17 search via Cython](results/phaseN/README.md#n2--scalar-c17-reference) matched all 1,152 ordered top-five comparisons. Optimized NumPy was faster at every size and remains the default.
+
 [Benchmark C++17 via Cython against NumPy](docs/related-work.md#native-scoring-benchmark) for the six scores upstream of the model. The compiled kernel won on single queries but lost on larger batches on the development machine. It stays optional.
 
 ## Conclusion of the decision-model track

@@ -1,4 +1,4 @@
-"""Phase N1: prepare dev inputs separately so the encoder leaves RAM before scaling."""
+"""Phase N: prepare dev inputs separately so the encoder leaves RAM before scaling."""
 
 import argparse
 import json
@@ -128,7 +128,45 @@ def profile(source, queries, real):
     }
 
 
-def benchmark(output):
+def compare_scalar(source, queries):
+    """Alternate paired backends. Count near-tie rank changes from FP32 reduction order."""
+    index = DenseIndex(source)
+    samples = {"partial": [], "scalar": []}
+    matches = overlap = 0
+    for q in queries[:8]:
+        index.search(q)
+        index.search(q, backend="scalar")
+    for offset, q in enumerate(list(queries) * 3):
+        order = ["numpy", "scalar"]
+        if (offset + offset // len(queries)) % 2:
+            order.reverse()
+        outputs = []
+        for backend in order:
+            start = perf_counter_ns()
+            ids = index.search(q, backend=backend)
+            elapsed = perf_counter_ns() - start
+            samples["partial" if backend == "numpy" else backend].append(elapsed)
+            outputs.append(ids)
+        a, b = outputs
+        overlap += len(set(a) & set(b))
+        if np.array_equal(a, b):
+            matches += 1
+        else:
+            # Compare scores in double precision outside the timed section.
+            np.testing.assert_allclose(
+                index.matrix[a].astype("d") @ q,
+                index.matrix[b].astype("d") @ q,
+                atol=1e-5,
+                rtol=0,
+            )
+    return {
+        "matched_top5": matches,
+        "top5_overlap": overlap / (5 * len(samples["scalar"])),
+        **{key: stats(values) for key, values in samples.items()},
+    }
+
+
+def benchmark(output, scalar=False):
     from threadpoolctl import threadpool_info
 
     info = json.loads((WORK / "inputs.json").read_text())
@@ -163,22 +201,30 @@ def benchmark(output):
                 source = np.memmap(tmp, dtype="f", mode="w+", shape=(size, 384))
                 expand(source, docs)
                 source.flush()
-            row = profile(source, queries, size == len(docs))
+            row = (
+                compare_scalar(source, queries)
+                if scalar
+                else profile(source, queries, size == len(docs))
+            )
             del source
         results["sizes"][size] = row
-        print(size, row["full"]["ms"], row["partial"]["ms"], flush=True)
+        print(size, row["scalar" if scalar else "full"]["ms"], row["partial"]["ms"], flush=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prepare", action="store_true")
-    parser.add_argument("--output", type=Path, default=WORK / "baseline.json")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", action="store_true")
+    mode.add_argument("--scalar", action="store_true")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if os.getenv("OMP_NUM_THREADS") != "1":
         parser.error("Use OMP_NUM_THREADS=1 for both stages")
     if args.prepare:
         prepare()
     else:
-        benchmark(args.output)
+        benchmark(
+            args.output or WORK / ("scalar.json" if args.scalar else "baseline.json"), args.scalar
+        )

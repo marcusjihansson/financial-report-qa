@@ -19,3 +19,5 @@ wheels/
 /benchmarks/native_scores.cpp
 /benchmarks/native_scores*.so
 /benchmarks/native_scores*.pyd
+/src/learned_retrieval_policy/search/_retrieval*.so
+/src/learned_retrieval_policy/search/_retrieval*.pyd

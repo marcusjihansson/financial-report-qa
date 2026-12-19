@@ -4,6 +4,7 @@
 !README.md
 !src/**
 !benchmarks/**
+!native/**
 !scripts/build_native.py
 !sql/init.sql
 **/__pycache__/

@@ -11,6 +11,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 COPY benchmarks ./benchmarks
+COPY native ./native
 COPY scripts ./scripts
 
 RUN uv sync --locked --extra train --extra app --extra retrieval --extra native

@@ -1,4 +1,6 @@
-# Phase N1 — exact NumPy retrieval baseline
+# Phase N — CPU retrieval
+
+## N1 — exact NumPy retrieval baseline
 
 The [protocol](../../src/learned_retrieval_policy/experiments/protocol-native.json)
 was committed in `310f138` before profiling. We used the Phase 12b seed-0 model and
@@ -59,3 +61,55 @@ uv run --locked --extra outcomes python benchmarks/retrieval.py
 ```
 
 Default output: `runs/native/baseline.json`. No paid API or GPU is required.
+
+## N2 — scalar C++17 reference
+
+The [scalar scan](../../native/src/scalar.cpp) computes each FP32 dot product in
+column order and retains the best `k` positions in a bounded heap. This uses O(k)
+scratch space per query, independent of corpus size. Equal scores favor the earlier
+corpus position. The [Cython binding](../../native/retrieval.pyx) borrows contiguous
+FP32 buffers and releases the GIL during the scan. `DenseIndex` owns an immutable
+matrix snapshot. Callers must keep the query unchanged during search.
+
+The scalar backend agreed with optimized NumPy on the **ordered top five in 1,152
+of 1,152 comparisons**. This covers 128 dev queries repeated three times at each
+size. Floating-point reduction order can still affect near ties on other inputs.
+
+| Vectors | NumPy p50 ms | Scalar p50 ms | NumPy p95 ms | Scalar p95 ms |
+|---|---:|---:|---:|---:|
+| 15,910 | 1.129 | 4.436 | 1.407 | 4.506 |
+| 100,000 synthetic | 4.344 | 19.422 | 9.562 | 19.556 |
+| 1,000,000 synthetic | 39.242 | 195.492 | 44.068 | 198.034 |
+
+[Paired timings](scalar.json) use the same inputs as N1. Eight warm-up queries
+precede three passes with alternating backend order. Each call includes validation,
+scanning and selection. Encoding metadata comes from N1 preparation. NumPy was
+remeasured alongside C++; its timing varied from N1, especially p95 at 100k.
+
+**Decision:** keep NumPy as the default. Scalar search misses both latency gates.
+Its sequential accumulation provides a correctness reference for N3 SIMD work.
+No test split or retrieval quality gate was used in N2.
+
+### Reproduce N2
+
+After N1 preparation, with the same thread settings, from the repository root:
+
+```sh
+uv run --locked --extra native python scripts/build_native.py
+uv run --locked --extra native python -m unittest tests.test_native_retrieval tests.test_dense_index
+uv run --locked --extra native --extra outcomes python benchmarks/retrieval.py --scalar
+```
+
+The extension was built in place with GCC 16.2.1, Cython 3.3.2 and
+`-O3 -std=c++17 -ffp-contract=off`. `index.search(query, backend="scalar")`
+requires it; `backend="auto"` permits fallback to NumPy if unavailable.
+The benchmark explicitly requests scalar so a missing build fails visibly.
+
+Standalone C++ memory and undefined-behavior checks:
+
+```sh
+g++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
+  -fno-sanitize-recover=all -fno-omit-frame-pointer -Inative/include \
+  native/src/scalar.cpp native/tests/scalar.cpp -o build/scalar-sanitized
+build/scalar-sanitized
+```

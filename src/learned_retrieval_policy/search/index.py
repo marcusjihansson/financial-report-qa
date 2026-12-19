@@ -1,6 +1,13 @@
 """Exact dense search over a persistent matrix of normalized document vectors."""
 
+from operator import index
+
 import numpy as np
+
+try:
+    from . import _retrieval
+except ImportError:
+    _retrieval = None
 
 
 def topk(scores: np.ndarray, k: int) -> np.ndarray:
@@ -34,9 +41,16 @@ class DenseIndex:
         matrix.flags.writeable = False
         self.matrix = matrix
 
-    def search(self, query: np.ndarray, k: int = 5) -> np.ndarray:
-        """Return positions. Query scaling by a positive constant preserves ranking."""
+    def search(self, query: np.ndarray, k: int = 5, *, backend: str = "numpy") -> np.ndarray:
+        """Return positions. 'auto' permits NumPy fallback; 'scalar' requires the extension."""
         query = np.asarray(query, dtype=np.float32)
         if query.shape != (self.matrix.shape[1],) or not np.isfinite(query).all():
             raise ValueError("Expected a finite query vector of matching width")
+        k = min(len(self.matrix), max(0, index(k)))
+        if backend not in ("numpy", "scalar", "auto"):
+            raise ValueError(f"Unknown backend: {backend}")
+        if backend != "numpy" and _retrieval is not None:
+            return _retrieval.search(self.matrix, np.require(query, requirements=["C", "A"]), k)
+        if backend == "scalar":
+            raise RuntimeError("Build the retrieval extension with scripts/build_native.py")
         return topk(self.matrix @ query, k)

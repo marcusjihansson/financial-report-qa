@@ -1,0 +1,93 @@
+{
+  "protocol": "native-retrieval-v1",
+  "cpu": "AMD Ryzen AI 9 365 w/ Radeon 880M",
+  "python": "3.11.17",
+  "numpy": "2.4.6",
+  "blas": [
+    {
+      "internal_api": "openblas",
+      "version": "0.3.31.188.0",
+      "num_threads": 1
+    }
+  ],
+  "encoding": {
+    "samples": 128,
+    "ms": {
+      "p50": 12.531487,
+      "p95": 15.54177495,
+      "p99": 17.009610300000002
+    },
+    "queries_per_second": 80.04011225233047
+  },
+  "documents_sha256": "33dcc402374942080602bdd5570323db67cdf7731e26cc60f7271c66a953c1d7",
+  "queries_sha256": "9393830a28b08e31ee57db24de572839ee94b9d6ce2e53fb117feed31008ade9",
+  "ids_sha256": "7057b33d01604845bb330106138bbfbe0494ec5d44a815d96d09a1dc9f4add7d",
+  "sizes": {
+    "15910": {
+      "matched_top5": 384,
+      "top5_overlap": 1.0,
+      "partial": {
+        "samples": 384,
+        "ms": {
+          "p50": 1.1285525,
+          "p95": 1.4071346,
+          "p99": 1.564447770000001
+        },
+        "queries_per_second": 993.105039812301
+      },
+      "scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 4.436189000000001,
+          "p95": 4.5063303999999995,
+          "p99": 4.578536880000001
+        },
+        "queries_per_second": 246.97233701764074
+      }
+    },
+    "100000": {
+      "matched_top5": 384,
+      "top5_overlap": 1.0,
+      "partial": {
+        "samples": 384,
+        "ms": {
+          "p50": 4.3435195,
+          "p95": 9.5617664,
+          "p99": 9.91935338
+        },
+        "queries_per_second": 159.97445981086707
+      },
+      "scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 19.421950000000002,
+          "p95": 19.5562881,
+          "p99": 20.379352640000004
+        },
+        "queries_per_second": 51.33536913017417
+      }
+    },
+    "1000000": {
+      "matched_top5": 384,
+      "top5_overlap": 1.0,
+      "partial": {
+        "samples": 384,
+        "ms": {
+          "p50": 39.242312999999996,
+          "p95": 44.067544999999996,
+          "p99": 45.97242427
+        },
+        "queries_per_second": 25.452132738181383
+      },
+      "scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 195.492054,
+          "p95": 198.0335945,
+          "p99": 218.98049031000002
+        },
+        "queries_per_second": 5.092105141287613
+      }
+    }
+  }
+}
