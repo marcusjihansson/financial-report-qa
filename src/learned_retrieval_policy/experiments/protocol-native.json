@@ -1,0 +1,19 @@
+{
+  "version": "native-retrieval-v1",
+  "frozen": "2026-12-19 before N1 timings",
+  "reference": "Phase 12b tuned seed 0, normalized float32, 384 dimensions, descending dot product then ascending corpus position, k=5",
+  "weights_sha256": "0a49be6fb0ff228472678d54fc3a7de3538ec3a8c314db5943d38b5fc618dba0",
+  "corpus_sha256": "783a6cfc7be149e0c131f48bbd9fde207dd0cfcc990c416b03715bed0a3898cb",
+  "deployment_size": 15910,
+  "quality": "TAT-QA finance-12b corpus and gold. Dev selects; commit selection before a single evaluation on the 1663 test questions previously used in 12b. Report recall@1/3/5/10, nDCG@10, FP32 top-five overlap and shortlist coverage.",
+  "timing_queries": "First 128 dev questions by SHA-256(uid), same order at each size, embeddings precomputed",
+  "scaling": "100000 and 1000000 rows: sample real documents with replacement using NumPy default_rng(42) per size, add independent float32 normal noise (sd 0.01) in blocks of 4096 and normalize. Timing only.",
+  "n1": "Single query, one BLAS thread, warm up 8 queries, 3 passes alternating full stable sort and deterministic partial top-k order per query. Compare IDs on every pair. Measure encoding, matrix build, dot, selection, 100-candidate FP32 rescoring and general store stack separately. Report search p50/p95/p99, throughput, vector bytes and peak RSS.",
+  "later": "Compare scalar C++, SIMD, INT8 and packed binary at 384/256/128/64 dimensions, direct and with 25/50/100/200 candidates rescored in full FP32. Include query conversion and rescoring in timed searches. Repeat N1 in the same sessions. Also measure batches 16/64, concurrency, FAISS FlatIP and HNSW, pgvector HNSW separately, lexical work conditional on profiling.",
+  "gate": {
+    "quality": "Lower bound of paired 95% bootstrap CI for candidate minus reference recall@5 >= -0.01, 10000 question resamples, seed 0",
+    "speed": "At least 2x faster p50 vs optimized NumPy at 100000 rows, batch 1, same thread count",
+    "tail": "p95 no higher than optimized NumPy at 15910 rows, batch 1",
+    "correctness": "Parity with representation-specific references, portability and fallback checks must pass"
+  }
+}
