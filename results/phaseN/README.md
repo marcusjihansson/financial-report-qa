@@ -173,3 +173,108 @@ g++ -std=c++17 -DRETRIEVAL_PORTABLE_ONLY -Inative/include \
   native/src/dense.cpp native/tests/scalar.cpp -o build/portable
 build/portable
 ```
+
+### N3 repeat with lower contention
+
+The [repeat](simd-repeat.json) completed all three sizes. CPU and memory
+pressure were low at the measurement boundaries. Compilation, tests and dev
+preparation on a separate core overlapped part of the million-row session.
+Peak RSS reached 3,220,368 KiB including the file-backed source.
+
+| Rows | NumPy partial p50 ms | AVX-512 p50 ms | INT8 VNNI p50 ms | VNNI speedup |
+|---:|---:|---:|---:|---:|
+| 15,910 | 1.354 | 1.094 | 0.463 | 2.92× |
+| 100,000 | 12.238 | 3.860 | 1.355 | 9.03× |
+| 1,000,000 | 60.305 | 37.785 | 13.128 | 4.59× |
+
+Deployment-size p95 was 2.024 ms for NumPy and 0.569 ms for INT8 VNNI.
+FP32 matched NumPy and VNNI matched scalar INT8 in all 1,152 comparisons.
+The NumPy median varied substantially across sessions even with lower load.
+Compare speed ratios within each run; the 9.03× figure is specific to this run.
+
+## N4 — packed signs and FP32 rescoring
+
+The [cascade](../../src/learned_retrieval_policy/search/cascade.py) normalizes
+truncated Matryoshka prefixes before conversion. Packed binary assigns a one
+to nonnegative components. Its C++ scan ranks by increasing XOR popcount,
+breaking ties by corpus position. Runtime dispatch chooses POPCNT when
+available. Portable C++ and NumPy paths cover other machines. For rescoring,
+sort shortlisted IDs into corpus order and score the original 384-dimensional
+rows with the full query. This preserves the tie rule even when the first stage
+orders tied documents differently.
+
+The [development evaluation](cascade-quality.json) uses 1,668 annotated
+questions and the pooled 15,910 chunks. Each of 12 first stages produces a
+deterministic top 200 once per query. Take prefixes for direct ranking and
+shortlists of 25, 50, 100 and 200. Coverage measures the fraction of NumPy's
+top five present **before** rescoring. In the JSON, direct coverage uses the
+top ten, while overlap always compares the final top five. Recall averages
+the fraction of gold chunks retrieved per question. Intervals use 10,000
+paired question resamples with seed 0. They are exploratory across this grid.
+
+| First stage | Shortlist | FP32 top-five coverage | Final Recall@5 | Lower Δ bound (pp) |
+|---|---:|---:|---:|---:|
+| NumPy FP32 × 384 | direct | — | 50.68% | 0.00 |
+| INT8 × 384 | direct | — | 50.74% | −0.12 |
+| INT8 × 128 | direct | — | 49.44% | −2.44 |
+| INT8 × 128 | 25 | 96.40% | 50.92% | −0.09 |
+| INT8 × 128 | 100 | 99.62% | 50.65% | −0.09 |
+| INT8 × 64 | 25 | 89.94% | 49.91% | −1.46 |
+| INT8 × 64 | 50 | 94.76% | 50.72% | −0.41 |
+| Binary × 384 | direct | — | 45.61% | −6.55 |
+| Binary × 384 | 25 | 94.29% | 50.14% | −1.05 |
+| Binary × 384 | 50 | 97.95% | 50.68% | −0.27 |
+
+The smallest tested shortlist that clears the dev quality threshold depends
+on the representation. For binary × 384, doubling from 25 to 50 recovers
+enough evidence to cross the threshold. For INT8 × 128, even 25 suffices.
+Full-width FP32 SIMD and NumPy agreed on 99.988% of top-five membership
+across dev. Different reduction orders can swap near-tied rows.
+
+### Single-query timings
+
+The [gate-size run](cascade-timings.json) interleaves all 60 configurations
+and both NumPy baselines, reversing order on alternating queries and passes.
+Each timed call includes query validation, conversion, selection and any
+rescoring. The [1M scaling run](cascade-scale.json) limits the grid to four
+compact first stages with viable dev shortlists to bound memory. Both use
+N3's CPU affinity, priority, compiler flags, warmups and query schedule.
+
+| Method | 15,910 p95 ms | 100k p50 ms | 100k speedup | 1M p50 ms |
+|---|---:|---:|---:|---:|
+| NumPy partial | 1.213 | 6.798 | 1× | 57.493 |
+| AVX-512 FP32 × 384 direct | 0.844 | 4.297 | 1.58× | — |
+| INT8 × 384 direct | 0.463 | 1.312 | 5.18× | — |
+| INT8 × 128 → 25 | 0.201 | 0.624 | 10.90× | 8.811 |
+| INT8 × 64 → 50 | 0.263 | 0.580 | 11.73× | 5.280 |
+| Binary × 256 → 50 | 0.236 | 0.633 | 10.75× | 5.593 |
+| Binary × 384 → 50 | 0.210 | 0.795 | 8.55× | 7.292 |
+
+32 of 60 configurations cleared the three numerical thresholds on dev and
+the two timing workloads. Among them, **INT8 × 128 → 25** had the lowest
+deployment p95, and **INT8 × 64 → 50** the lowest 100k median. Carry both
+into library comparisons. The latter also ran 10.89× faster than NumPy at 1M.
+The 128-dimensional option needs 132 MB per million rows including scales,
+the 64-dimensional option 68 MB. Both additionally retain 1,536 MB of FP32
+vectors for rescoring. Peak RSS for the combined 1M run was 2,871,148 KiB.
+Binary × 256 needs just 32 MB for the first stage but showed a small dev
+recall loss (−0.48 points, paired 95% CI −0.84 to −0.15).
+
+Keep NumPy as the deployment default pending N5–N7. These timings exclude
+embedding and answer generation; the synthetic workloads establish no quality
+claim. Batch and concurrent throughput remain to be measured for finalists.
+
+### Reproduce N4
+
+After N1 preparation and rebuilding the extension, use the same one-thread
+settings. The first step needs local seed-0 weights. It encodes only dev
+questions. No Phase N test questions have been evaluated.
+
+```sh
+uv run --locked --extra finetune --extra outcomes python benchmarks/cascades.py prepare
+uv run --locked --extra native --extra outcomes python benchmarks/cascades.py quality
+nice -n 15 taskset -c 2 uv run --locked --extra native --extra outcomes \
+  python benchmarks/cascades.py timings
+nice -n 15 taskset -c 2 uv run --locked --extra native --extra outcomes \
+  python benchmarks/cascades.py scale
+```

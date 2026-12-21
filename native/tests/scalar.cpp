@@ -9,7 +9,7 @@
 
 int main() {
 #ifdef RETRIEVAL_PORTABLE_ONLY
-    for (auto backend : {retrieval::avx2, retrieval::avx512, retrieval::vnni}) {
+    for (auto backend : {retrieval::avx2, retrieval::avx512, retrieval::vnni, retrieval::popcnt}) {
         assert(!retrieval::available(backend));
         try {
             retrieval::dense_topk(nullptr, nullptr, 0, 1, 0, nullptr, backend);
@@ -18,6 +18,17 @@ int main() {
     }
 #endif
     std::mt19937 rng(42);
+    for (std::size_t width : {1, 7, 8, 9, 48, 49}) {
+        std::vector<std::uint8_t> bytes(3 * width, 255), query(width, 0);
+        bytes.back() = 0;
+        bytes[width] = 127;
+        for (auto backend : {retrieval::scalar, retrieval::popcnt}) {
+            if (!retrieval::available(backend)) continue;
+            std::vector<std::ptrdiff_t> out(3);
+            retrieval::binary_topk(bytes.data(), query.data(), 3, width, 3, out.data(), backend);
+            assert((out == std::vector<std::ptrdiff_t>{2, 1, 0}));
+        }
+    }
     for (std::size_t width : {1, 7, 64, 384, 385}) {
         constexpr std::size_t n = 257;
         std::vector<float> docs(n * width), query(width), scores(n);

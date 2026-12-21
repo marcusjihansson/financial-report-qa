@@ -10,6 +10,9 @@ cdef extern from "dense.hpp" namespace "retrieval":
         avx2
         avx512
         vnni
+        popcnt
+    void binary_topk(const uint8_t*, const uint8_t*, size_t, size_t,
+                     size_t, ptrdiff_t*, int) except + nogil
     bint available(int) noexcept
     void dense_topk(const float*, const float*, size_t, size_t, size_t,
                     ptrdiff_t*, int) except + nogil
@@ -19,6 +22,26 @@ cdef extern from "dense.hpp" namespace "retrieval":
 
 _fp = {"scalar": scalar, "avx2": avx2, "avx512": avx512}
 _byte = {"scalar": scalar, "vnni": vnni}
+_bits = {"scalar": scalar, "popcnt": popcnt}
+
+
+def binary_backends():
+    return tuple(name for name, code in _bits.items() if available(code))
+
+
+def search_binary(const uint8_t[:, ::1] docs not None, const uint8_t[::1] query not None,
+                  Py_ssize_t k, backend="auto"):
+    cdef int code = resolve(_bits, backend)
+    cdef Py_ssize_t n = docs.shape[0], width = docs.shape[1]
+    if not 0 < width <= 8192 or query.shape[0] != width:
+        raise ValueError("Invalid packed widths")
+    k = min(n, max(k, 0))
+    result = np.empty(k, dtype=np.intp)
+    cdef ptrdiff_t[::1] ids = result
+    if k:
+        with nogil:
+            binary_topk(&docs[0, 0], &query[0], n, width, k, &ids[0], code)
+    return result
 
 
 def backends():

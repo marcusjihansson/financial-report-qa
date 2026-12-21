@@ -1,0 +1,435 @@
+{
+  "protocol": "native-retrieval-v1",
+  "cpu": "AMD Ryzen AI 9 365 w/ Radeon 880M",
+  "python": "3.11.17",
+  "numpy": "2.4.6",
+  "blas": [
+    {
+      "internal_api": "openblas",
+      "version": "0.3.31.188.0",
+      "num_threads": 1
+    }
+  ],
+  "encoding": {
+    "samples": 128,
+    "ms": {
+      "p50": 12.531487,
+      "p95": 15.54177495,
+      "p99": 17.009610300000002
+    },
+    "queries_per_second": 80.04011225233047
+  },
+  "documents_sha256": "33dcc402374942080602bdd5570323db67cdf7731e26cc60f7271c66a953c1d7",
+  "queries_sha256": "9393830a28b08e31ee57db24de572839ee94b9d6ce2e53fb117feed31008ade9",
+  "ids_sha256": "7057b33d01604845bb330106138bbfbe0494ec5d44a815d96d09a1dc9f4add7d",
+  "sizes": {
+    "15910": {
+      "cpu_seconds_including_checks": 5.170883269,
+      "before": {
+        "load": [
+          0.95849609375,
+          0.45556640625,
+          0.75146484375
+        ],
+        "memory_kib": {
+          "MemAvailable": 4753280,
+          "SwapFree": 19240152
+        },
+        "pressure": {
+          "cpu": [
+            "some avg10=0.01 avg60=0.02 avg300=0.00 total=1113585262",
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+          ],
+          "memory": [
+            "some avg10=0.03 avg60=0.02 avg300=0.00 total=288319002",
+            "full avg10=0.03 avg60=0.02 avg300=0.00 total=268187911"
+          ]
+        }
+      },
+      "after": {
+        "load": [
+          0.9619140625,
+          0.46484375,
+          0.7529296875
+        ],
+        "memory_kib": {
+          "MemAvailable": 4769408,
+          "SwapFree": 19244204
+        },
+        "pressure": {
+          "cpu": [
+            "some avg10=0.00 avg60=0.01 avg300=0.00 total=1113590036",
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+          ],
+          "memory": [
+            "some avg10=0.02 avg60=0.02 avg300=0.00 total=288322144",
+            "full avg10=0.02 avg60=0.02 avg300=0.00 total=268191053"
+          ]
+        }
+      },
+      "build_ms": {
+        "fp32": 11.240095,
+        "int8": 22.266927
+      },
+      "bytes": {
+        "fp32": 24437760,
+        "int8": 6109440,
+        "scales": 63640
+      },
+      "process_peak_rss_kib": 109916,
+      "matched_top5": {
+        "full": 384,
+        "partial": 384,
+        "scalar": 384,
+        "int8_scalar": 360,
+        "avx2": 384,
+        "avx512": 384,
+        "int8_vnni": 360
+      },
+      "top5_overlap": {
+        "full": 1.0,
+        "partial": 1.0,
+        "scalar": 1.0,
+        "int8_scalar": 0.99375,
+        "avx2": 1.0,
+        "avx512": 1.0,
+        "int8_vnni": 0.99375
+      },
+      "full": {
+        "samples": 384,
+        "ms": {
+          "p50": 2.5035165,
+          "p95": 3.0978333999999994,
+          "p99": 3.6752421100000006
+        },
+        "queries_per_second": 389.5187226865528
+      },
+      "partial": {
+        "samples": 384,
+        "ms": {
+          "p50": 1.353912,
+          "p95": 2.024368799999999,
+          "p99": 2.4865671700000007
+        },
+        "queries_per_second": 702.8080328908303
+      },
+      "scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 5.975239500000001,
+          "p95": 6.1806721,
+          "p99": 6.32447893
+        },
+        "queries_per_second": 166.64260460287133
+      },
+      "int8_scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 0.5527759999999999,
+          "p95": 0.7516912999999994,
+          "p99": 1.0498697200000002
+        },
+        "queries_per_second": 1730.3254683176574
+      },
+      "avx2": {
+        "samples": 384,
+        "ms": {
+          "p50": 1.037082,
+          "p95": 1.4981267999999999,
+          "p99": 2.156222630000001
+        },
+        "queries_per_second": 930.6642100298366
+      },
+      "avx512": {
+        "samples": 384,
+        "ms": {
+          "p50": 1.0940949999999998,
+          "p95": 1.5993942999999995,
+          "p99": 2.139490610000001
+        },
+        "queries_per_second": 878.5479403569178
+      },
+      "int8_vnni": {
+        "samples": 384,
+        "ms": {
+          "p50": 0.4631065,
+          "p95": 0.5690856,
+          "p99": 0.6957771500000007
+        },
+        "queries_per_second": 2200.4062259325196
+      }
+    },
+    "100000": {
+      "cpu_seconds_including_checks": 32.532736613000004,
+      "before": {
+        "load": [
+          0.9619140625,
+          0.46484375,
+          0.7529296875
+        ],
+        "memory_kib": {
+          "MemAvailable": 4765816,
+          "SwapFree": 19246864
+        },
+        "pressure": {
+          "cpu": [
+            "some avg10=0.00 avg60=0.01 avg300=0.00 total=1113591667",
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+          ],
+          "memory": [
+            "some avg10=0.01 avg60=0.02 avg300=0.00 total=288322262",
+            "full avg10=0.01 avg60=0.02 avg300=0.00 total=268191171"
+          ]
+        }
+      },
+      "after": {
+        "load": [
+          1.10400390625,
+          0.55712890625,
+          0.77392578125
+        ],
+        "memory_kib": {
+          "MemAvailable": 4515088,
+          "SwapFree": 19270420
+        },
+        "pressure": {
+          "cpu": [
+            "some avg10=0.00 avg60=0.00 avg300=0.00 total=1113609325",
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+          ],
+          "memory": [
+            "some avg10=0.01 avg60=0.04 avg300=0.00 total=288385616",
+            "full avg10=0.01 avg60=0.04 avg300=0.00 total=268254456"
+          ]
+        }
+      },
+      "build_ms": {
+        "fp32": 124.471615,
+        "int8": 131.448145
+      },
+      "bytes": {
+        "fp32": 153600000,
+        "int8": 38400000,
+        "scales": 400000
+      },
+      "process_peak_rss_kib": 450072,
+      "matched_top5": {
+        "full": 384,
+        "partial": 384,
+        "scalar": 384,
+        "int8_scalar": 270,
+        "avx2": 384,
+        "avx512": 384,
+        "int8_vnni": 270
+      },
+      "top5_overlap": {
+        "full": 1.0,
+        "partial": 1.0,
+        "scalar": 1.0,
+        "int8_scalar": 0.984375,
+        "avx2": 1.0,
+        "avx512": 1.0,
+        "int8_vnni": 0.984375
+      },
+      "full": {
+        "samples": 384,
+        "ms": {
+          "p50": 18.628919500000002,
+          "p95": 23.45811285,
+          "p99": 24.200994050000002
+        },
+        "queries_per_second": 51.597793248970284
+      },
+      "partial": {
+        "samples": 384,
+        "ms": {
+          "p50": 12.2383005,
+          "p95": 14.595340549999998,
+          "p99": 15.458502500000003
+        },
+        "queries_per_second": 80.86389757283442
+      },
+      "scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 37.4155655,
+          "p95": 37.7269624,
+          "p99": 38.03984649
+        },
+        "queries_per_second": 26.702079060340665
+      },
+      "int8_scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 2.953183,
+          "p95": 3.9982375499999994,
+          "p99": 4.48127819
+        },
+        "queries_per_second": 327.58275568749434
+      },
+      "avx2": {
+        "samples": 384,
+        "ms": {
+          "p50": 4.801595000000001,
+          "p95": 11.7816952,
+          "p99": 12.741783960000005
+        },
+        "queries_per_second": 139.07226710145449
+      },
+      "avx512": {
+        "samples": 384,
+        "ms": {
+          "p50": 3.8600435,
+          "p95": 5.017634799999999,
+          "p99": 5.914775490000003
+        },
+        "queries_per_second": 245.525061821708
+      },
+      "int8_vnni": {
+        "samples": 384,
+        "ms": {
+          "p50": 1.355299,
+          "p95": 1.646169,
+          "p99": 1.7922497400000004
+        },
+        "queries_per_second": 721.3953472277009
+      }
+    },
+    "1000000": {
+      "cpu_seconds_including_checks": 287.219102854,
+      "before": {
+        "load": [
+          1.2421875,
+          0.60546875,
+          0.78759765625
+        ],
+        "memory_kib": {
+          "MemAvailable": 5236708,
+          "SwapFree": 19268540
+        },
+        "pressure": {
+          "cpu": [
+            "some avg10=0.00 avg60=0.00 avg300=0.00 total=1113617773",
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+          ],
+          "memory": [
+            "some avg10=0.36 avg60=0.10 avg300=0.02 total=288557018",
+            "full avg10=0.36 avg60=0.10 avg300=0.02 total=268425832"
+          ]
+        }
+      },
+      "after": {
+        "load": [
+          1.87841796875,
+          1.51513671875,
+          1.13818359375
+        ],
+        "memory_kib": {
+          "MemAvailable": 3176648,
+          "SwapFree": 19437016
+        },
+        "pressure": {
+          "cpu": [
+            "some avg10=0.00 avg60=0.05 avg300=0.02 total=1114077344",
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+          ],
+          "memory": [
+            "some avg10=0.00 avg60=0.01 avg300=0.07 total=289246552",
+            "full avg10=0.00 avg60=0.01 avg300=0.07 total=269109297"
+          ]
+        }
+      },
+      "build_ms": {
+        "fp32": 1067.759065,
+        "int8": 1445.75815
+      },
+      "bytes": {
+        "fp32": 1536000000,
+        "int8": 384000000,
+        "scales": 4000000
+      },
+      "process_peak_rss_kib": 3220368,
+      "matched_top5": {
+        "full": 384,
+        "partial": 384,
+        "scalar": 384,
+        "int8_scalar": 174,
+        "avx2": 384,
+        "avx512": 384,
+        "int8_vnni": 174
+      },
+      "top5_overlap": {
+        "full": 1.0,
+        "partial": 1.0,
+        "scalar": 1.0,
+        "int8_scalar": 0.9515625,
+        "avx2": 1.0,
+        "avx512": 1.0,
+        "int8_vnni": 0.9515625
+      },
+      "full": {
+        "samples": 384,
+        "ms": {
+          "p50": 192.77369499999998,
+          "p95": 199.74496785,
+          "p99": 210.95111792000003
+        },
+        "queries_per_second": 5.2136067508908805
+      },
+      "partial": {
+        "samples": 384,
+        "ms": {
+          "p50": 60.305271000000005,
+          "p95": 69.0007964,
+          "p99": 71.53429795000001
+        },
+        "queries_per_second": 16.42963134229066
+      },
+      "scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 377.188445,
+          "p95": 380.24590645,
+          "p99": 382.0274652
+        },
+        "queries_per_second": 2.650224877160447
+      },
+      "int8_scalar": {
+        "samples": 384,
+        "ms": {
+          "p50": 29.1396065,
+          "p95": 31.9853244,
+          "p99": 33.75554671000001
+        },
+        "queries_per_second": 33.94725903410637
+      },
+      "avx2": {
+        "samples": 384,
+        "ms": {
+          "p50": 39.4005955,
+          "p95": 43.95479575,
+          "p99": 49.13709813000001
+        },
+        "queries_per_second": 25.155148039076977
+      },
+      "avx512": {
+        "samples": 384,
+        "ms": {
+          "p50": 37.785093,
+          "p95": 41.82939104999999,
+          "p99": 50.062433640000044
+        },
+        "queries_per_second": 25.97453837731464
+      },
+      "int8_vnni": {
+        "samples": 384,
+        "ms": {
+          "p50": 13.1279645,
+          "p95": 14.71803385,
+          "p99": 16.361924530000003
+        },
+        "queries_per_second": 75.45615500542912
+      }
+    }
+  }
+}
