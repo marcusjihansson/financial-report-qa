@@ -1,0 +1,9 @@
+{
+  "version": "native-lexical-v1",
+  "parent": "native-retrieval-v1",
+  "scope": "Conditional N6 work for the pooled finance corpus only. Use N4 seed-0 dev queries with gold evidence. No test scoring or synthetic lexical data.",
+  "quality": "Compare tuned FP32 384 against indexed Python BM25, bm25s, and equal-weight two-list RRF with each lexical backend. Phase 12b settings: depth 100 per list, RRF constant 60. Report recall@1/3/5/10, nDCG@10, paired delta Recall@5 (10000 question bootstrap samples, seed 0), ordered lexical parity and score discrepancies.",
+  "lexical": "Use search.sparse.tokens for documents and unique query terms, k1=1.2, b=0.75, positive scores only, ties by corpus order. bm25s NumPy backend, ATIRE TF with Lucene IDF, float64. Fix PYTHONHASHSEED=0.",
+  "timing": "N1 real 15910-row size and same 128 timing queries, eight warmups, alternating order for three passes, one thread. Measure index build including tokenization. Time top-100 searches including query tokenization, standalone RRF on cached lists, and sequential hybrid end to end using cached dense query vectors. Exclude encoding and generation.",
+  "decision": "Require positive lower paired 95% delta Recall@5 for the corresponding hybrid versus tuned dense before funding native work. Then consider native BM25 only if bm25s p50 exceeds dense p50, and fused RRF only if standalone RRF p50 exceeds 10% of bm25s hybrid p50. These are engineering screens, not backend promotion."
+}
