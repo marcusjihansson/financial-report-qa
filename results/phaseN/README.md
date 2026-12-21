@@ -278,3 +278,117 @@ nice -n 15 taskset -c 2 uv run --locked --extra native --extra outcomes \
 nice -n 15 taskset -c 2 uv run --locked --extra native --extra outcomes \
   python benchmarks/cascades.py scale
 ```
+
+## N5 — exact and approximate library comparisons
+
+The [N5 protocol](../../src/learned_retrieval_policy/experiments/protocol-native-libraries.json)
+was committed in `f4530a1` before measuring libraries. We reused N4's 1,668
+annotated dev questions and the N1 timing inputs. All methods use inner products
+on unit vectors. Both HNSW implementations use M=16 and efConstruction=64.
+Increasing `efSearch` expands the search at query time, trading latency for
+recall. The quality screen requires the paired lower bound to reach −1.00
+percentage point relative to NumPy. We evaluate five-hit and ten-hit searches
+separately because approximate rankings can change with the requested depth.
+For example, FAISS HNSW at 200 returned the same five IDs in order for 1,623
+of 1,668 comparisons between these depths.
+
+### In-process sweep
+
+| Backend | Dev Recall@5 | Lower Δ bound (pp) | 15,910 p95 ms | 100k p50 ms |
+|---|---:|---:|---:|---:|
+| NumPy partial | 50.68% | 0.00 | 1.903 | 6.726 |
+| INT8 × 128 → 25 | 50.92% | −0.09 | 0.337 | 0.756 |
+| INT8 × 64 → 50 | 50.72% | −0.41 | 0.324 | 0.683 |
+| FAISS FlatIP | 50.68% | 0.00 | 1.847 | 3.906 |
+| FAISS HNSW 16 | 47.33% | −4.32 | 0.113 | 0.062 |
+| FAISS HNSW 40 | 49.22% | −2.10 | 0.092 | 0.055 |
+| FAISS HNSW 100 | 49.96% | −1.14 | 0.175 | 0.095 |
+| FAISS HNSW 200 | 50.41% | −0.57 | 0.308 | 0.167 |
+| FAISS HNSW 400 | 50.59% | −0.30 | 0.743 | 0.396 |
+
+[FAISS 1.16.1 results](faiss.json) include build times, sizes, latency
+percentiles, overlap, recall and throughput. FlatIP matched NumPy's top-five
+membership throughout dev, but its 1.72× median speedup missed the 2× target.
+The fastest qualifying FAISS setting was HNSW 200. Its mean Recall@5 loss
+was 0.27 points (paired 95% CI −0.57 to −0.03), within the specified tolerance.
+The synthetic workload measures speed only; it cannot establish graph recall
+at 100k. Similar vectors occur repeatedly in the synthetic expansion.
+
+At 100k, building FAISS HNSW took 9.09 s and produced a 168.0 MB serialized
+index. FlatIP took 0.022 s and 153.6 MB. The INT8 × 128 and × 64 first stages
+took 0.060 and 0.042 s on top of 0.027 s for the shared full matrix, requiring
+166.8 and 160.4 MB respectively including rescoring storage. These are payload
+or serialized sizes. Process peak RSS includes all competing indexes.
+
+### One HNSW setting alongside the finalists
+
+The sweep repeatedly searched the same graph with the same query. To check
+how much the comparison depends on that schedule, we [repeated the run](faiss-200.json)
+with only HNSW 200 alongside the other methods. HNSW's deployment p95 rose
+from 0.308 to 0.560 ms. The change could reflect caching or other run-to-run
+variation. Both INT8 options now had lower deployment p95, and HNSW kept
+its lead at 100k. Throughput columns are queries per second at 15,910 rows.
+
+| Backend | 15,910 p95 ms | 100k p50 ms | 100k speedup | Batch 16 | Batch 64 | 4 workers |
+|---|---:|---:|---:|---:|---:|---:|
+| NumPy partial | 1.827 | 6.831 | 1× | 1,774 | 2,481 | 3,335 |
+| INT8 × 128 → 25 | 0.339 | 0.829 | 8.24× | 6,690 | 7,041 | 15,352 |
+| INT8 × 64 → 50 | 0.277 | 0.677 | 10.10× | 6,502 | 6,350 | 14,036 |
+| FAISS FlatIP | 1.959 | 4.030 | 1.69× | 1,819 | 1,858 | 4,136 |
+| FAISS HNSW 200 | 0.560 | 0.279 | 24.45× | 4,571 | 4,587 | 13,258 |
+
+### PostgreSQL round trips
+
+[PostgreSQL 17.11 with pgvector 0.8.7](pgvector.json) used one persistent
+loopback connection, binary parameters and results, and a prepared inner-product
+query. The client checked `EXPLAIN` for an HNSW index scan at both depths.
+Timings include client conversion, query execution, transport and sorting
+returned ties. Connection setup and changing `ef_search` were outside the
+timer. These measurements have a different boundary from in-process timings.
+
+| ef_search | Dev Recall@5 | Lower Δ bound (pp) | 15,910 p95 ms | 100k p50 ms |
+|---:|---:|---:|---:|---:|
+| 16 | 49.28% | −2.048 | 0.475 | 0.265 |
+| 40 | 50.08% | −0.989 | 0.616 | 0.327 |
+| 100 | 50.56% | −0.330 | 1.248 | 0.580 |
+| 200 | 50.65% | −0.180 | 2.150 | 1.000 |
+| 400 | 50.65% | −0.180 | 3.932 | 2.065 |
+
+The fastest setting meeting the dev quality bound was 40, just 0.011 points
+inside the tolerance. Each size used a single graph build. A fresh graph can
+change the result, particularly near the threshold. At 100k, binary COPY
+took 0.57 s and serial index construction 31.30 s. The table occupied
+164.2 MB and the graph another 204.8 MB. RSS and CPU figures in this JSON
+cover the Python client only.
+
+**Decision:** retain both INT8 finalists and FAISS HNSW 200 for consideration
+at N7. INT8 × 128 → 25 had the highest measured dev recall and concurrent
+throughput, INT8 × 64 → 50 the lowest repeat deployment p95, and FAISS HNSW
+200 the lowest qualifying 100k median. pgvector remains an option when the
+application needs database-backed search. No backend has been promoted.
+The speed ratios cover retrieval only. N5 used no test questions and did
+not repeat the million-row scaling experiment for the libraries.
+
+### Reproduce N5
+
+After N4 preparation, with one OpenMP, MKL and OpenBLAS thread each:
+
+```sh
+uv run --locked --extra comparisons --extra native python scripts/build_native.py
+uv run --locked --extra comparisons --extra native python benchmarks/test_libraries.py
+nice -n 15 taskset -c 0-3 uv run --locked --extra comparisons --extra native \
+  python benchmarks/libraries.py faiss
+nice -n 15 taskset -c 0-3 uv run --locked --extra comparisons --extra native \
+  python benchmarks/libraries.py faiss --single-ef 200
+nice -n 15 taskset -c 0-3 uv run --locked --extra comparisons --extra native \
+  python benchmarks/libraries.py pgvector
+```
+
+The [driver](../../benchmarks/libraries.py) pins single-query measurements to
+CPU 0. The secondary throughput experiment allows cores 0–3. NumPy uses
+matrix multiplication for batches, FAISS uses its batch API and INT8 loops
+over single calls. Four-worker measurements dispatch independent single queries
+through a thread pool. The [database driver](../../benchmarks/pg_benchmark.py)
+requires rootless Podman and starts a fresh, digest-pinned PostgreSQL container
+per size, bound to localhost. It deletes the container and anonymous volume
+on exit. Results default to `runs/native/`; `--output` overrides the path.
