@@ -1,0 +1,11 @@
+{
+  "version": "native-libraries-v1",
+  "parent": "native-retrieval-v1",
+  "scope": "N5 development comparison only. Reuse N4 dev embeddings, N1 timing inputs, 15910 and 100000 gate sizes. Reserve 1M scaling for finalists.",
+  "in_process": "NumPy stable sort and partial, INT8 128/25 and 64/50 with FP32 rescoring, FAISS FlatIP and HNSWFlat inner product. Include conversion, selection and returned ID ordering. One thread per call.",
+  "database": "Separate localhost pgvector round trip on a persistent connection, FP32 vector_ip_ops HNSW. Verify index plan. Exclude connection establishment and ef_search setting. Report table and index bytes separately.",
+  "graph": "M=16, efConstruction=64, efSearch in [16,40,100,200,400]. One graph per library and size, serial build, same corpus order. Report all settings; compare fastest meeting parent dev quality bound per library. No synthetic quality inference.",
+  "ties": "Sort returned hits by score then corpus position. Fetch one extra for FlatIP and fall back to NumPy if tied at cutoff. Approximate indexes cannot guarantee corpus-wide tie resolution.",
+  "quality": "Parent paired bootstrap over annotated dev questions only. Evaluate top five directly for recall@1/3/5 and overlap; separate top ten for recall@10 and nDCG@10.",
+  "throughput": "Secondary in-process deployment-size throughput on 128 timing queries, three passes: sequential batches 16 and 64, four concurrent single-query workers. Library batch methods where available, loop over singles otherwise. No throughput-based promotion."
+}
