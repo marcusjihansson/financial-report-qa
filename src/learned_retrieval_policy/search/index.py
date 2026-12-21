@@ -47,10 +47,55 @@ class DenseIndex:
         if query.shape != (self.matrix.shape[1],) or not np.isfinite(query).all():
             raise ValueError("Expected a finite query vector of matching width")
         k = min(len(self.matrix), max(0, index(k)))
-        if backend not in ("numpy", "scalar", "auto"):
+        if backend not in ("numpy", "scalar", "avx2", "avx512", "auto"):
             raise ValueError(f"Unknown backend: {backend}")
         if backend != "numpy" and _retrieval is not None:
-            return _retrieval.search(self.matrix, np.require(query, requirements=["C", "A"]), k)
-        if backend == "scalar":
+            return _retrieval.search(
+                self.matrix, np.require(query, requirements=["C", "A"]), k, backend
+            )
+        if backend not in ("numpy", "auto"):
             raise RuntimeError("Build the retrieval extension with scripts/build_native.py")
         return topk(self.matrix @ query, k)
+
+
+def _quantize(values):
+    peak = np.max(np.abs(values), axis=-1, keepdims=True)
+    return np.rint(values / np.where(peak == 0, np.float32(1), peak) * 127).astype(np.int8)
+
+
+class Int8Index:
+    """Cosine ranking on symmetrically quantized vectors; unsigned storage for VNNI."""
+
+    def __init__(self, documents: np.ndarray):
+        docs = np.asarray(documents, dtype=np.float32)
+        if docs.ndim != 2 or not 0 < docs.shape[1] <= 65536:
+            raise ValueError("Expected a matrix of width 1..65536")
+        self.matrix = np.empty(docs.shape, dtype=np.uint8)
+        self.scales = np.empty(len(docs), dtype=np.float32)
+        for start in range(0, len(docs), 4096):
+            rows = slice(start, start + 4096)
+            block = docs[rows]
+            if not np.isfinite(block).all() or not block.any(axis=1).all():
+                raise ValueError("Expected finite nonzero document vectors")
+            codes = _quantize(block)
+            self.matrix[rows] = codes.view(np.uint8) ^ 128
+            self.scales[rows] = 1 / np.linalg.norm(codes.astype(np.float32), axis=1)
+        self.matrix.flags.writeable = self.scales.flags.writeable = False
+
+    def search(self, query, k=5, *, backend="auto"):
+        query = np.asarray(query, dtype=np.float32)
+        if query.shape != (self.matrix.shape[1],) or not np.isfinite(query).all():
+            raise ValueError("Expected a finite query vector of matching width")
+        codes = _quantize(query)
+        k = min(len(self.matrix), max(0, index(k)))
+        if backend not in ("numpy", "auto", "scalar", "vnni"):
+            raise ValueError(f"Unknown backend: {backend}")
+        if backend != "numpy" and _retrieval is not None:
+            return _retrieval.search_int8(self.matrix, codes, self.scales, k, backend)
+        if backend not in ("auto", "numpy"):
+            raise RuntimeError("Build the retrieval extension with scripts/build_native.py")
+        scores = np.empty(len(self.matrix), dtype=np.float32)
+        for start in range(0, len(scores), 4096):
+            rows = slice(start, start + 4096)
+            scores[rows] = (self.matrix[rows].astype(np.int32) - 128) @ codes
+        return topk(scores * self.scales, k)

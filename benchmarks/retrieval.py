@@ -5,15 +5,21 @@ import json
 import os
 import platform
 import resource
+from functools import partial
 from hashlib import sha256
 from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryFile
-from time import perf_counter_ns
+from time import perf_counter_ns, process_time
 
 import numpy as np
 
-from learned_retrieval_policy.search.index import DenseIndex, topk
+from learned_retrieval_policy.search.index import (
+    DenseIndex,
+    Int8Index,
+    _retrieval,
+    topk,
+)
 
 SPEC = json.loads(
     files("learned_retrieval_policy.experiments").joinpath("protocol-native.json").read_text()
@@ -166,7 +172,89 @@ def compare_scalar(source, queries):
     }
 
 
-def benchmark(output, scalar=False):
+def conditions():
+    return {
+        "load": os.getloadavg(),
+        "memory_kib": {
+            line.split(":")[0]: int(line.split()[1])
+            for line in Path("/proc/meminfo").read_text().splitlines()
+            if line.startswith(("MemAvailable:", "SwapFree:"))
+        },
+        "pressure": {
+            name: path.read_text().splitlines()
+            for name in ("cpu", "memory")
+            if (path := Path("/proc/pressure") / name).exists()
+        },
+    }
+
+
+def compare_simd(source, queries):
+    before = conditions()
+    start = perf_counter_ns()
+    fp = DenseIndex(source)
+    fp_ms = (perf_counter_ns() - start) / 1e6
+    start = perf_counter_ns()
+    byte = Int8Index(fp.matrix)
+    byte_ms = (perf_counter_ns() - start) / 1e6
+    methods = {
+        "full": lambda q: np.argsort(-(fp.matrix @ q), kind="stable")[:5],
+        "partial": fp.search,
+    }
+    for backend in _retrieval.backends():
+        if backend != "vnni":
+            methods[backend] = partial(fp.search, backend=backend)
+        if backend in ("scalar", "vnni"):
+            methods[f"int8_{backend}"] = partial(byte.search, backend=backend)
+    samples = {key: [] for key in methods}
+    matches = dict.fromkeys(methods, 0)
+    overlap = dict.fromkeys(methods, 0)
+    for q in queries[:8]:
+        for method in methods.values():
+            method(q)
+    cpu_start = process_time()
+    for offset, q in enumerate(list(queries) * 3):
+        order = list(methods)
+        if (offset + offset // len(queries)) % 2:
+            order.reverse()
+        outputs = {}
+        for key in order:
+            method = methods[key]
+            start = perf_counter_ns()
+            ids = method(q)
+            samples[key].append(perf_counter_ns() - start)
+            outputs[key] = ids
+        ref = outputs["partial"]
+        np.testing.assert_array_equal(outputs["full"], ref)
+        for key, ids in outputs.items():
+            if key.startswith("int8_"):
+                np.testing.assert_array_equal(ids, outputs["int8_scalar"])
+            elif not np.array_equal(ids, ref):
+                np.testing.assert_allclose(
+                    fp.matrix[ref].astype("d") @ q,
+                    fp.matrix[ids].astype("d") @ q,
+                    atol=1e-5,
+                    rtol=0,
+                )
+            matches[key] += int(np.array_equal(ids, ref))
+            overlap[key] += len(set(ids) & set(ref))
+    return {
+        "cpu_seconds_including_checks": process_time() - cpu_start,
+        "before": before,
+        "after": conditions(),
+        "build_ms": {"fp32": fp_ms, "int8": byte_ms},
+        "bytes": {
+            "fp32": fp.matrix.nbytes,
+            "int8": byte.matrix.nbytes,
+            "scales": byte.scales.nbytes,
+        },
+        "process_peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        "matched_top5": matches,
+        "top5_overlap": {key: value / (15 * len(queries)) for key, value in overlap.items()},
+        **{key: stats(values) for key, values in samples.items()},
+    }
+
+
+def benchmark(output, scalar=False, simd=False, max_size=1000000):
     from threadpoolctl import threadpool_info
 
     info = json.loads((WORK / "inputs.json").read_text())
@@ -194,6 +282,8 @@ def benchmark(output, scalar=False):
         "sizes": {},
     }
     for size in (len(docs), 100000, 1000000):
+        if size > max_size:
+            break
         with TemporaryFile(dir=WORK) as tmp:
             if size == len(docs):
                 source = docs
@@ -201,11 +291,12 @@ def benchmark(output, scalar=False):
                 source = np.memmap(tmp, dtype="f", mode="w+", shape=(size, 384))
                 expand(source, docs)
                 source.flush()
-            row = (
-                compare_scalar(source, queries)
-                if scalar
-                else profile(source, queries, size == len(docs))
-            )
+            if simd:
+                row = compare_simd(source, queries)
+            elif scalar:
+                row = compare_scalar(source, queries)
+            else:
+                row = profile(source, queries, size == len(docs))
             del source
         results["sizes"][size] = row
         print(size, row["scalar" if scalar else "full"]["ms"], row["partial"]["ms"], flush=True)
@@ -218,6 +309,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare", action="store_true")
     mode.add_argument("--scalar", action="store_true")
+    mode.add_argument("--simd", action="store_true")
+    parser.add_argument("--max-size", type=int, choices=(15910, 100000, 1000000), default=1000000)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if os.getenv("OMP_NUM_THREADS") != "1":
@@ -225,6 +318,5 @@ if __name__ == "__main__":
     if args.prepare:
         prepare()
     else:
-        benchmark(
-            args.output or WORK / ("scalar.json" if args.scalar else "baseline.json"), args.scalar
-        )
+        name = "simd" if args.simd else "scalar" if args.scalar else "baseline"
+        benchmark(args.output or WORK / f"{name}.json", args.scalar, args.simd, args.max_size)

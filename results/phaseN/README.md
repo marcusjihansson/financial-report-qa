@@ -64,7 +64,7 @@ Default output: `runs/native/baseline.json`. No paid API or GPU is required.
 
 ## N2 — scalar C++17 reference
 
-The [scalar scan](../../native/src/scalar.cpp) computes each FP32 dot product in
+The [scalar scan](../../native/src/dense.cpp) computes each FP32 dot product in
 column order and retains the best `k` positions in a bounded heap. This uses O(k)
 scratch space per query, independent of corpus size. Equal scores favor the earlier
 corpus position. The [Cython binding](../../native/retrieval.pyx) borrows contiguous
@@ -110,6 +110,66 @@ Standalone C++ memory and undefined-behavior checks:
 ```sh
 g++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
   -fno-sanitize-recover=all -fno-omit-frame-pointer -Inative/include \
-  native/src/scalar.cpp native/tests/scalar.cpp -o build/scalar-sanitized
+  native/src/dense.cpp native/tests/scalar.cpp -o build/scalar-sanitized
 build/scalar-sanitized
+```
+
+## N3 — SIMD and INT8 at 384 dimensions
+
+`DenseIndex.search(..., backend="auto")` checks CPU support and selects AVX-512F,
+AVX2 with FMA, or scalar C++. `Int8Index` selects AVX-512 VNNI or scalar C++.
+Both auto paths use NumPy when the extension is absent. Explicit native requests
+fail if unavailable. Only the SIMD functions use ISA-specific compiler targets.
+The [heap](../../native/include/topk.hpp) and tie rule are shared across scans.
+
+For each document and query, divide by the largest absolute component, multiply
+by 127 and round to the nearest integer (ties to even). Rank by cosine between
+the resulting codes. Each document stores 384 bytes plus a four-byte inverse
+norm. The query norm is constant across documents; a zero query returns corpus
+order. VNNI takes unsigned documents and signed queries, so the kernel subtracts
+`128 * sum(query_codes)` from each INT32 dot product before scaling. The width
+limit of 65,536 bounds even the uncorrected accumulator. Search includes query
+conversion. Construction and embedding time are separate.
+
+| Backend | 15,910 p50 ms | 15,910 p95 ms | 100k p50 ms | 100k p95 ms |
+|---|---:|---:|---:|---:|
+| NumPy full sort | 3.014 | 4.956 | 17.107 | 22.786 |
+| NumPy partial | 1.728 | 3.023 | 9.293 | 14.140 |
+| FP32 scalar | 6.507 | 11.568 | 37.732 | 40.554 |
+| FP32 AVX2 | 1.059 | 2.439 | 4.730 | 11.434 |
+| FP32 AVX-512 | 1.070 | 2.098 | 4.275 | 5.836 |
+| INT8 portable C++ | 0.790 | 1.432 | 3.027 | 4.330 |
+| INT8 VNNI | 0.439 | 0.859 | 1.491 | 2.088 |
+
+**Provisional result:** VNNI reached 6.23× the partial NumPy median speed at
+100k and reduced deployment-size p95 from 3.023 to 0.859 ms. FP32 AVX-512
+reached 2.17×; AVX2 reached 1.96×. The portable INT8 loop reached 3.07×;
+the compiler can auto-vectorize integer arithmetic even in this baseline.
+The [paired run](simd.json) used the N2 toolchain, one low-priority thread
+pinned to CPU 2, eight warmups per backend and three passes reversing method
+order on alternating queries and passes. Other workloads were active. The
+10-second average of full memory pressure reached 7.96% at a sample boundary,
+and NumPy's 100k median more than doubled from N2. Remeasure before promotion.
+Available memory dipped to 1.81 GiB; the 1M run was deferred because the two
+indexes alone need 1.79 GiB plus the source matrix and working space.
+
+All FP32 paths agreed on ordered top five across 768 comparisons per path
+(128 queries × three passes × two sizes). VNNI matched portable INT8 throughout.
+On real documents, INT8 preserved the exact FP32 order for 120/128 queries
+and 99.375% of top-five membership. The 100k synthetic overlap was 98.438%.
+These overlap figures do not measure annotated recall. Keep NumPy as default;
+carry INT8 into shortlist rescoring, quality evaluation and library comparisons.
+No test questions were scored.
+
+### Reproduce N3
+
+Use the N2 build and N1 thread settings. The command below limits the run to
+the two gate sizes. Omit `--max-size 100000` to include the 1M scaling workload.
+
+```sh
+nice -n 15 taskset -c 2 uv run --locked --extra native --extra outcomes \
+  python benchmarks/retrieval.py --simd --max-size 100000
+g++ -std=c++17 -DRETRIEVAL_PORTABLE_ONLY -Inative/include \
+  native/src/dense.cpp native/tests/scalar.cpp -o build/portable
+build/portable
 ```

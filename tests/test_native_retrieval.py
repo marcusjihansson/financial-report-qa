@@ -15,6 +15,10 @@ class FallbackTests(unittest.TestCase):
     def test_missing_extension(self):
         db = index.DenseIndex(np.eye(3))
         with patch.object(index, "_retrieval", None):
+            quantized = index.Int8Index(db.matrix)
+            np.testing.assert_array_equal(quantized.search([0, -1, 0]), [0, 2, 1])
+            with self.assertRaises(RuntimeError):
+                quantized.search([0, 1, 0], backend="vnni")
             np.testing.assert_array_equal(db.search([0, 1, 0], backend="auto"), [1, 0, 2])
             with self.assertRaises(RuntimeError):
                 db.search([0, 1, 0], backend="scalar")
@@ -24,6 +28,47 @@ class FallbackTests(unittest.TestCase):
 
 @unittest.skipIf(index._retrieval is None, "Run scripts/build_native.py")
 class NativeTests(unittest.TestCase):
+    def test_simd_and_quantized_rankings(self):
+        rng = np.random.default_rng(42)
+        for width in (1, 15, 16, 31, 32, 63, 64, 128, 256, 384, 385):
+            docs = rng.standard_normal((97, width), dtype="f")
+            docs /= np.linalg.norm(docs, axis=1, keepdims=True)
+            docs[::3] = docs[1]
+            db, quantized = index.DenseIndex(docs), index.Int8Index(docs)
+            for q in (docs[1], -docs[1], docs[2, ::-1], np.zeros(width, dtype="f")):
+                scores = docs.astype("d") @ q
+                for name in (*index._retrieval.backends(), "auto"):
+                    if name != "vnni":
+                        ids = db.search(q, 50, backend=name)
+                        np.testing.assert_allclose(
+                            scores[ids], np.sort(scores)[::-1][:50], atol=1e-6
+                        )
+                        if not q.any():
+                            np.testing.assert_array_equal(ids, np.arange(50))
+                    if name in ("auto", "vnni", "scalar"):
+                        np.testing.assert_array_equal(
+                            quantized.search(q, 50, backend=name),
+                            quantized.search(q, 50, backend="numpy"),
+                        )
+
+    def test_byte_bounds_and_dispatch(self):
+        search = index._retrieval.search_int8
+        docs = np.full((2, 65536), 255, dtype=np.uint8)
+        docs[1] = 0
+        query = np.full(65536, -128, dtype=np.int8)
+        scales = np.ones(2, dtype="f")
+        np.testing.assert_array_equal(search(docs, query, scales, 2), [1, 0])
+        for bad in (scales[:1], scales[::-1], scales * np.nan):
+            with self.assertRaises(ValueError):
+                search(docs, query, bad, 1)
+        with self.assertRaises(ValueError):
+            search(docs, query, scales, 1, "avx2")
+        with self.assertRaises(ValueError):
+            index.DenseIndex(np.eye(2)).search([1, 0], backend="vnni")
+        for bad in (np.zeros((1, 4)), np.ones((1, 65537)), np.array([[np.inf]])):
+            with self.assertRaises(ValueError):
+                index.Int8Index(bad)
+
     def test_streaming_matches_sequential_fp32(self):
         rng = np.random.default_rng(42)
         for width in (1, 7, 64, 128, 256, 384, 385):
@@ -55,5 +100,8 @@ class NativeTests(unittest.TestCase):
     def test_concurrent_queries_share_snapshot(self):
         db = index.DenseIndex(np.eye(128, dtype="f"))
         with ThreadPoolExecutor(4) as pool:
-            ids = list(pool.map(lambda q: db.search(q, 1, backend="scalar")[0], db.matrix))
-        self.assertEqual(ids, list(range(128)))
+            for snapshot in (db, index.Int8Index(db.matrix)):
+                ids = list(
+                    pool.map(lambda q, db=snapshot: db.search(q, 1, backend="auto")[0], db.matrix)
+                )
+                self.assertEqual(ids, list(range(128)))

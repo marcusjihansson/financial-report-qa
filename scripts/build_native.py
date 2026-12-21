@@ -30,9 +30,9 @@ def main() -> None:
     os.chdir(repo_root)
     extension = Extension(
         "learned_retrieval_policy.search._retrieval",
-        ["native/retrieval.pyx", "native/src/scalar.cpp"],
+        ["native/retrieval.pyx", "native/src/dense.cpp"],
         include_dirs=["native/include"],
-        depends=["native/include/dense.hpp"],
+        depends=["native/include/dense.hpp", "native/include/topk.hpp"],
         language="c++",
         extra_compile_args=["-O3", "-std=c++17", "-ffp-contract=off"],
     )

@@ -8,6 +8,15 @@
 #include <vector>
 
 int main() {
+#ifdef RETRIEVAL_PORTABLE_ONLY
+    for (auto backend : {retrieval::avx2, retrieval::avx512, retrieval::vnni}) {
+        assert(!retrieval::available(backend));
+        try {
+            retrieval::dense_topk(nullptr, nullptr, 0, 1, 0, nullptr, backend);
+            return 1;
+        } catch (const std::invalid_argument&) {}
+    }
+#endif
     std::mt19937 rng(42);
     for (std::size_t width : {1, 7, 64, 384, 385}) {
         constexpr std::size_t n = 257;
@@ -22,8 +31,21 @@ int main() {
         std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) { return scores[a] > scores[b]; });
         for (std::size_t k : {0, 1, 5, 200, 257}) {
             std::vector<std::ptrdiff_t> out(k);
-            retrieval::scalar_topk(docs.data(), query.data(), n, width, k, out.data());
-            assert(std::equal(out.begin(), out.end(), order.begin()));
+            for (auto backend : {retrieval::scalar, retrieval::avx2, retrieval::avx512}) {
+                if (!retrieval::available(backend)) continue;
+                retrieval::dense_topk(docs.data(), query.data(), n, width, k, out.data(), backend);
+                assert(std::equal(out.begin(), out.end(), order.begin()));
+            }
+            std::vector<std::uint8_t> bytes(docs.size());
+            std::transform(docs.begin(), docs.end(), bytes.begin(), [](float x) { return x + 128; });
+            std::vector<std::int8_t> q(query.begin(), query.end());
+            std::vector<float> scales(n, 1.f);
+            for (auto backend : {retrieval::scalar, retrieval::vnni}) {
+                if (!retrieval::available(backend)) continue;
+                retrieval::int8_topk(bytes.data(), q.data(), scales.data(), n, width, k,
+                                     out.data(), backend);
+                assert(std::equal(out.begin(), out.end(), order.begin()));
+            }
         }
     }
     retrieval::scalar_topk(nullptr, nullptr, 0, 1, 0, nullptr);
