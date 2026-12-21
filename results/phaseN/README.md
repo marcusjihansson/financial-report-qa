@@ -392,3 +392,60 @@ through a thread pool. The [database driver](../../benchmarks/pg_benchmark.py)
 requires rootless Podman and starts a fresh, digest-pinned PostgreSQL container
 per size, bound to localhost. It deletes the container and anonymous volume
 on exit. Results default to `runs/native/`; `--output` overrides the path.
+
+## N6 — does lexical retrieval justify native code?
+
+The [N6 protocol](../../src/learned_retrieval_policy/experiments/protocol-native-lexical.json)
+was frozen in `65a47ca`. We required evidence that hybrid retrieval improves
+dev Recall@5 over the tuned FP32 retriever: the paired 95% lower bound must
+exceed zero. We would then consider native BM25 if `bm25s` took longer than
+dense retrieval, or native fusion if standalone reciprocal rank fusion (RRF)
+exceeded 10% of the `bm25s` hybrid median.
+
+The [benchmark](../../benchmarks/lexical.py) compares the existing Python
+postings index with `bm25s` 0.3.17, which precomputes term contributions.
+Both use the project's case-folded word tokens, unique query terms, k1=1.2,
+b=0.75 and positive scores only. ATIRE term frequency and Lucene IDF match
+the Python formula. The adapter uses float64 scores and deterministic partial
+top-k with corpus-order ties. RRF combines two lists of up to 100 hits with
+equal weights and constant 60, as in Phase 12b.
+
+| Method | Dev Recall@5 | p50 ms | p95 ms |
+|---|---:|---:|---:|
+| Tuned NumPy FP32 × 384 | 50.68% | 2.024 | 2.650 |
+| Indexed Python BM25 | 39.16% | 27.740 | 36.919 |
+| bm25s | 39.16% | 0.654 | 0.876 |
+| RRF alone, cached lists | — | 0.093 | 0.126 |
+| Dense + Python BM25 + RRF | 51.10% | 30.821 | 40.217 |
+| Dense + bm25s + RRF | 51.10% | 2.657 | 3.541 |
+
+[Paired measurements](lexical.json) use the N1 real workload, one thread
+on CPU 0, eight warmups and 384 timed calls per method. Search returns up to
+100 hits per input list, unlike N5's five-hit searches. The sequential hybrid
+timings include query tokenization, both searches and fusion. Dense query
+vectors were cached; encoding and answer generation are excluded.
+
+`bm25s` reduced median lexical latency **42.45×**. Both implementations
+returned identical ordered top-five and top-100 lists for all 1,668 dev
+questions. The maximum absolute score difference on Python's top 100 was
+1.42 × 10⁻¹⁴. Indexing 531,612 postings took 0.858 s with `bm25s` versus
+0.482 s with Python, including tokenization. The `bm25s` score and offset
+arrays occupied 6.47 MB excluding vocabulary and object overhead.
+
+**Decision: skip native BM25 and fused RRF.** Hybrid Recall@5 rose by 0.42
+percentage points versus tuned dense, with a paired 95% bootstrap interval
+of [−1.31, +2.14] points. The data support neither a reliable gain nor a
+claim of equivalence. Both cost screens also failed: `bm25s` was already
+faster than dense, and standalone RRF took 3.51% of the hybrid median.
+Keep `bm25s` in the optional comparisons extra. The original finance evaluator
+and deployment defaults are unchanged. N6 used no test questions.
+
+### Reproduce N6
+
+After N1 and N4 input preparation, from the repository root:
+
+```sh
+export PYTHONHASHSEED=0 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+uv run --locked --extra comparisons python benchmarks/test_lexical.py
+nice -n 15 taskset -c 0 uv run --locked --extra comparisons python benchmarks/lexical.py
+```
