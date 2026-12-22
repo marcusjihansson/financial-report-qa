@@ -1,0 +1,16 @@
+{
+  "phase": "N7",
+  "frozen": "2026-12-22 before Phase N test scoring",
+  "protocol": "native-retrieval-v1",
+  "candidate": "int8_128_25",
+  "first_stage": "Normalized 128-dimensional Matryoshka prefix, per-vector symmetric INT8 cosine search, auto dispatch to AVX-512 VNNI on the benchmark CPU",
+  "second_stage": "Top 25 rescored by normalized 384-dimensional FP32 inner product; ties by ascending corpus position",
+  "reference": "numpy",
+  "rationale": "Among N5 finalists meeting the dev quality and latency screens, prioritize dev Recall@5. INT8 128/25 led at 50.92% and had the highest four-worker throughput in both N5 sessions. INT8 64/50 had lower repeat deployment p95; FAISS HNSW 200 had lower 100k median. These priorities were chosen after dev analysis.",
+  "timing_evidence": {
+    "faiss.json": "737625a83d082783bcc28d99bd0ace746238dc587a9ff7143b1fafffafbf64c6",
+    "faiss-200.json": "f94ed86e2efdab93071e8dfdc5d940aca586bcef082efba084c47f9f43a938d5"
+  },
+  "gate_application": "Require both N5 sessions to clear the parent speed and tail thresholds. Verify ordered 25-hit INT8 parity on dev against portable scalar and NumPy, plus native safety and fallback tests. Evaluate the parent paired recall gate once on the selected candidate only. No substitution after results.",
+  "test": "All 1663 annotated TAT-QA test questions in file order. Earlier finance phases already used this split. Encode once on CPU in batches of 32 using Phase 12b tuned seed 0. Compute both arms' metrics from top ten, with coverage from the 25 candidates. No generation or prompt evaluation."
+}
