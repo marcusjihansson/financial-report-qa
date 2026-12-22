@@ -92,6 +92,7 @@ class VectorStore(Protocol):
     def log_decision(self, entry: DecisionLogEntry) -> int: ...
     def save_answer_trace(self, request_id: str, metadata: dict, steps: list[dict]) -> None: ...
     def answer_trace(self, request_id: str) -> dict | None: ...
+    def recent_answers(self) -> list[dict]: ...
     def recent_decisions(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def decision_summary(self) -> dict[str, Any]: ...
     def save_experiment_run(self, run_key: str, kind: str, metrics: dict[str, Any]) -> None: ...
@@ -209,6 +210,11 @@ class InMemoryVectorStore:
 
     def answer_trace(self, request_id: str) -> dict | None:
         return self._answers.get(request_id)
+
+    def recent_answers(self) -> list[dict]:
+        from itertools import islice
+
+        return list(islice(reversed(self._answers.values()), 20))
 
     def log_decision(self, entry: DecisionLogEntry) -> int:
         row_id = len(self._decisions) + 1
@@ -409,6 +415,11 @@ class PostgresVectorStore:
                 "INSERT INTO answer_steps(request_id, step, metadata) VALUES (%s,%s,%s)",
                 [(request_id, i, json.dumps(s)) for i, s in enumerate(steps, 1)],
             )
+
+    def recent_answers(self) -> list[dict]:
+        with self._pool.connection() as conn, conn.cursor() as cur:
+            cur.execute("SELECT metadata FROM answer_requests ORDER BY created_at DESC LIMIT 20")
+            return [row[0] for row in cur.fetchall()]
 
     def answer_trace(self, request_id: str) -> dict | None:
         with self._pool.connection() as conn, conn.cursor() as cur:

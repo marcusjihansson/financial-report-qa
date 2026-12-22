@@ -8,6 +8,11 @@
 !scripts/build_native.py
 !sql/init.sql
 !results/finance/instructions.json
+!results/phase7b/test-top_k/report.json
+!results/phase10/test-comparison.json
+!results/phase8/report.json
+!results/finance/test-report.json
+!results/phaseN/test.json
 **/__pycache__/
 **/*.so
 **/*.pyd

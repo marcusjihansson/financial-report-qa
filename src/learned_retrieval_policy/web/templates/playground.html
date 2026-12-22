@@ -145,7 +145,7 @@ document.getElementById("answer-form").addEventListener("submit", async event =>
       <ol>${data.steps.map(s => `<li>${LRP.esc(s.recommended)} → ${LRP.esc(s.executed || "not executed")}
         · top three: ${s.before.slice(0,3).join(", ")} → ${s.after.slice(0,3).join(", ")}
         · ${s.duration_ms} ms ${LRP.esc(s.fallback || "")}</li>`).join("")}</ol>
-      <small>${data.duration_ms} ms · ${data.usage.calls.length} model calls · ${LRP.esc(data.request_id)}</small>
+      <small>${data.duration_ms} ms · ${data.usage.calls.length} model calls · <a href="/traces?run=${encodeURIComponent(data.request_id)}">Inspect stored trace ↗</a></small>
     </div>`;
   } catch (error) {
     output.textContent = error.message;

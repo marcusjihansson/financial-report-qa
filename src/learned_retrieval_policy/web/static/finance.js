@@ -143,6 +143,10 @@
       const response = await fetch(`/v1/finance/${search ? "search" : "answer"}`, {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
       });
+      if (response.status === 429) {
+        progress.textContent = `Rate limit reached. Retry in ${response.headers.get("Retry-After")} seconds.`;
+        return;
+      }
       if (!response.ok) throw new Error();
       showResult(await response.json());
       progress.textContent = "";

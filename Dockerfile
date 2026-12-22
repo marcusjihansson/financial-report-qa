@@ -29,7 +29,7 @@ COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /app/src /app/src
 COPY --from=builder /app/benchmarks /app/benchmarks
 COPY sql ./sql
-COPY results/finance/instructions.json ./results/finance/instructions.json
+COPY results ./results
 
 ENV PATH="/app/.venv/bin:$PATH"
 ENV POLICY_CHECKPOINT="/app/runs/example/policy.pt"

@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Performance Dashboard · Learned Retrieval Policy{% endblock %}
 {% block content %}
+<h1>Service dashboard</h1>
+<p>Logged score and retrieval decisions · <a href="/traces">Inspect answer traces</a> · <a href="/reports">Compare research reports</a></p>
+<div role="status" id="dashboard-status"></div>
 <div class="grid-3" id="telemetry-kpis" style="margin-bottom:1.25rem"></div>
 
 <div class="grid-2">
@@ -19,7 +22,7 @@
 
 <div class="grid-2">
   <div class="card">
-    <h3>Historical v6 Study (122 Held-Out Examples)</h3>
+    <h3>Historical v6 Study</h3>
     <div id="hist-v6-table"></div>
   </div>
   <div class="card">
@@ -33,6 +36,7 @@
 <script>
 async function loadDashboard() {
   const [expRes, telRes] = await Promise.all([fetch("/v1/experiments"), fetch("/v1/telemetry")]);
+  if (!expRes.ok || !telRes.ok) throw new Error();
   const exp = await expRes.json();
   const tel = await telRes.json();
 
@@ -42,13 +46,13 @@ async function loadDashboard() {
     <div class="metric-box"><div class="label">Action Split (S / Ret / Rer)</div><div class="value">${sum.action_counts.stop} / ${sum.action_counts.retrieve} / ${sum.action_counts.rerank}</div></div>
     <div class="metric-box"><div class="label">Avg Policy Inference</div><div class="value">${sum.avg_inference_ms != null ? sum.avg_inference_ms + " ms" : "—"}</div></div>`;
 
-  if (exp.local_runs && exp.local_runs.length) {
-    const run = exp.local_runs[0];
+  const run = exp.local_runs.find(r => r.dataset === "synthetic-v1" && r.training);
+  if (run) {
     const series = {};
     for (const [k, v] of Object.entries(run.training || {})) {
       if (v.epoch_loss) series[k] = v.epoch_loss;
     }
-    LRP.renderLineChart(document.getElementById("loss-chart"), series, `Epoch Loss (${run.path})`);
+    LRP.renderLineChart(document.getElementById("loss-chart"), series, "Epoch loss · synthetic-v1");
   } else {
     document.getElementById("loss-chart").innerHTML = `<p class="muted">No local runs/report.json found.</p>`;
   }
@@ -89,6 +93,7 @@ async function runBench() {
       body: JSON.stringify({dim: 384, batches: [1, 16, 64, 512]}),
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Benchmark unavailable");
     const rows = data.results.map((r) => `
       <tr>
         <td class="num">${r.batch}</td>
@@ -99,12 +104,17 @@ async function runBench() {
       </tr>`).join("");
     document.getElementById("bench-table").innerHTML = `
       <table><thead><tr><th class="num">Batch</th><th class="num">NumPy</th><th class="num">C++ / Cython</th><th class="num">Ratio</th><th class="num">Max |Δ|</th></tr></thead><tbody>${rows}</tbody></table>`;
+  } catch (error) {
+    document.getElementById("bench-table").textContent = error.message;
   } finally {
     btn.disabled = false;
     btn.textContent = "Run Live Benchmark";
   }
 }
 
-loadDashboard();
+loadDashboard().catch(() => {
+  document.getElementById("dashboard-status").textContent = "Could not load dashboard data. Reload to retry.";
+  document.getElementById("loss-chart").replaceChildren();
+});
 </script>
 {% endblock %}

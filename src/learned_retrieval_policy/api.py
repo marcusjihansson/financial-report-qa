@@ -12,8 +12,9 @@ from importlib.resources import files
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from filelock import FileLock, Timeout
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
@@ -24,6 +25,7 @@ from .evaluation import evaluate
 from .evidence import BackendChoice, benchmark_backends, native_available
 from .finance import demo as finance_demo
 from .finance.search import FinanceSearch
+from .operations import Limits, record_request
 from .policies.base import Action, DecisionContext, PolicyDecision
 from .policies.registry import DEFAULT_POLICY, build_registry
 from .policies.transformer import TransformerPolicy
@@ -101,6 +103,7 @@ class AppRuntime:
     calibrator_path: Path
     pipeline: RetrievalPipeline
     provider: Provider | None
+    read_only: bool = False
     finance: FinanceSearch | None = None
     finance_program: Any = None
     validation_report: dict[str, Any] | None = None
@@ -141,6 +144,7 @@ def _collect_experiments(store: VectorStore) -> dict[str, Any]:
                 local_runs.append(
                     {
                         "path": str(report_file.parent),
+                        "dataset": data.get("dataset"),
                         "seed": data.get("seed"),
                         "epochs": data.get("epochs"),
                         "temperature": data.get("temperature"),
@@ -149,7 +153,7 @@ def _collect_experiments(store: VectorStore) -> dict[str, Any]:
                         "results": data.get("results"),
                     }
                 )
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError, AttributeError):
                 continue
 
     return {
@@ -185,6 +189,7 @@ def create_app() -> FastAPI:
         calibrator_path=cal_path,
         pipeline=pipeline,
         provider=configured_provider(),
+        read_only=os.getenv("CORPUS_READ_ONLY") == "1",
         validation_report=validation_report,
     )
 
@@ -200,7 +205,8 @@ def create_app() -> FastAPI:
                     raise ValueError("FINANCE_LIVE=1 requires FINANCE_SEARCH_DIR")
                 runtime.finance_program = finance_demo.live_program()
             if (
-                os.getenv("SEED_CORPUS_ON_START", "1") == "1"
+                not runtime.read_only
+                and os.getenv("SEED_CORPUS_ON_START", "1") == "1"
                 and runtime.store.count_documents() == 0
             ):
                 seed_benchmark_corpus(runtime.store, runtime.embedder)
@@ -216,22 +222,34 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.state.runtime = runtime
+    app.middleware("http")(record_request)
+    limits = Limits()
+    limited = [Depends(limits.check)]
     encoder = CrossEncoder()
 
-    @app.post("/v1/answer")
-    def answer(req: AnswerRequest) -> dict[str, Any]:
+    @app.get("/v1/traces/{request_id}")
+    def trace(request_id: UUID):
+        result = store.answer_trace(str(request_id))
+        if not result:
+            raise HTTPException(404, "Trace unavailable")
+        return result
+
+    @app.post("/v1/answer", dependencies=limited)
+    def answer(req: AnswerRequest, request: Request) -> dict[str, Any]:
         try:
-            return AnswerRun(req, pipeline, runtime.provider, encoder).run()
+            return AnswerRun(req, pipeline, runtime.provider, encoder).run(
+                request_id=request.state.request_id, shadow=True
+            )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @app.post("/v1/finance/search")
+    @app.post("/v1/finance/search", dependencies=limited)
     def finance_search(req: FinanceSearchRequest) -> dict[str, Any]:
         if runtime.finance is None:
             raise HTTPException(503, "Finance search is not configured")
         return runtime.finance.search(req.question)
 
-    @app.post("/v1/finance/answer")
+    @app.post("/v1/finance/answer", dependencies=limited)
     def finance_answer(req: FinanceAnswerRequest) -> dict[str, Any]:
         if runtime.finance is None:
             raise HTTPException(503, "Finance search is not configured")
@@ -257,6 +275,8 @@ def create_app() -> FastAPI:
             "finance_search_backend": runtime.finance.backend if runtime.finance else None,
             "finance_live": runtime.finance_program is not None,
             "reasoning_configured": runtime.provider is not None,
+            "corpus_read_only": runtime.read_only,
+            "expensive_rpm": limits.rpm,
         }
 
     @app.get("/v1/policies")
@@ -309,7 +329,7 @@ def create_app() -> FastAPI:
             "explanation": result.explanation,
         }
 
-    @app.post("/v1/retrieve-and-decide")
+    @app.post("/v1/retrieve-and-decide", dependencies=limited)
     def retrieve_and_decide(req: RetrieveRequest) -> dict[str, Any]:
         session = Session(runtime.provider)
         try:
@@ -343,7 +363,9 @@ def create_app() -> FastAPI:
         return result
 
     @app.get("/v1/documents")
-    def list_documents(limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    def list_documents(
+        limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)
+    ) -> dict[str, Any]:
         docs = runtime.store.list_documents(limit=limit, offset=offset)
         return {
             "total": runtime.store.count_documents(),
@@ -362,8 +384,10 @@ def create_app() -> FastAPI:
             ],
         }
 
-    @app.post("/v1/documents", status_code=201)
+    @app.post("/v1/documents", status_code=201, dependencies=limited)
     def create_document(payload: DocumentCreate) -> dict[str, Any]:
+        if runtime.read_only:
+            raise HTTPException(403, "Corpus is read-only")
         try:
             ids = runtime.pipeline.ingest_document(
                 payload.title, payload.content, source=payload.source
@@ -374,6 +398,8 @@ def create_app() -> FastAPI:
 
     @app.delete("/v1/documents/{doc_id}")
     def delete_document(doc_id: int) -> dict[str, Any]:
+        if runtime.read_only:
+            raise HTTPException(403, "Corpus is read-only")
         if not runtime.store.delete_document(doc_id):
             raise HTTPException(status_code=404, detail="Document not found")
         return {"deleted": True, "id": doc_id}
@@ -392,7 +418,7 @@ def create_app() -> FastAPI:
             "report": runtime.validation_report,
         }
 
-    @app.post("/v1/validation/run")
+    @app.post("/v1/validation/run", dependencies=limited)
     def trigger_validation() -> dict[str, Any]:
         try:
             with FileLock(str(runtime.calibrator_path) + ".lock", timeout=0):
@@ -418,18 +444,18 @@ def create_app() -> FastAPI:
             raise HTTPException(409, "Validation already running") from exc
         return {"status": "ready", "report": report}
 
-    @app.get("/v1/experiments")
+    @app.get("/v1/experiments", dependencies=limited)
     def get_experiments() -> dict[str, Any]:
         return _collect_experiments(runtime.store)
 
     @app.get("/v1/telemetry")
-    def get_telemetry(limit: int = 30) -> dict[str, Any]:
+    def get_telemetry(limit: int = Query(30, ge=1, le=100)) -> dict[str, Any]:
         return {
             "summary": runtime.store.decision_summary(),
             "recent": runtime.store.recent_decisions(limit=limit),
         }
 
-    @app.post("/v1/benchmarks/scoring")
+    @app.post("/v1/benchmarks/scoring", dependencies=limited)
     def run_scoring_benchmark(req: BenchmarkRequest) -> dict[str, Any]:
         batches = tuple(max(1, min(b, 4096)) for b in req.batches[:6])
         return {

@@ -140,6 +140,16 @@ class AppIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
                     # 6. HTML UI routes (when jinja2 is installed)
                     if find_spec("jinja2") is not None:
-                        for route in ("/", "/validation", "/dashboard", "/corpus"):
+                        for route in (
+                            "/",
+                            "/validation",
+                            "/dashboard",
+                            "/corpus",
+                            "/traces",
+                            "/reports",
+                        ):
                             page = await client.get(route)
                             self.assertEqual(page.status_code, 200, route)
+                        self.assertIn(f"n = {report['test_queries']}", page.text)
+                        recall = report["live_retrieval"]["support_recall_at_10"]
+                        self.assertIn(f"{recall:.2%}", page.text)

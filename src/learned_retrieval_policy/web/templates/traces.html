@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Answer traces{% endblock %}
+{% block content %}
+<h1>Answer traces</h1>
+<p class="muted">Document IDs refer to the corpus at execution time. Questions, quotes and answers stay out of the trace.</p>
+<div class="grid-2 studies">
+  <form class="card" action="/traces">
+    <label for="run">Recent live requests · {{ store_kind }}</label>
+    {% if recent %}
+    <select name="run" id="run">
+      {% for r in recent %}
+      <option value="{{ r.request_id }}" {% if run|string == r.request_id %}selected{% endif %}>{{ r.policy_id }} · {{ r.status }} · {{ r.request_id }}</option>
+      {% endfor %}
+    </select>
+    <button>Inspect request</button>
+    {% else %}<p>No live requests. <a href="/">Ask the corpus</a> to create one.</p>{% endif %}
+  </form>
+  <form class="card" action="/traces">
+    <label for="case">Replay cases · independent policy runs</label>
+    {% if cases %}
+    <select name="case" id="case">
+      {% for id in cases %}<option {% if case == id %}selected{% endif %}>{{ id }}</option>{% endfor %}
+    </select>
+    <button>Compare policies</button>
+    {% else %}<p>{{ error or "No cases loaded. Set REPLAY_TRACES to a replay JSONL file." }}</p>{% endif %}
+  </form>
+</div>
+{% if (run or case) and not rows %}<p class="alert">Trace unavailable. Check the ID and store.</p>{% endif %}
+{% if case and rows %}
+<h2>First decision · matched candidates</h2>
+{% for actions in comparisons %}
+<p><span class="pill {{ 'warn' if actions.values()|unique|list|length > 1 else 'ok' }}">
+{{ "Disagreement" if actions.values()|unique|list|length > 1 else "Agreement" }}</span>
+{% for name, action in actions.items() %} · {{ name }}: {{ action }}{% endfor %}</p>
+{% else %}<p>No comparable first decisions.</p>{% endfor %}
+{% endif %}
+{% for row in rows %}
+<article class="card trace">
+  <h2>{{ row.policy_id }} · {{ row.status }} <span class="pill">{{ row.termination_reason }}</span></h2>
+  <p class="muted">{{ row.request_id }} · {{ row.embedding_model }} · calibration {{ row.calibration_status }} · {{ row.context }}</p>
+  <p>{% if row.usage.simulated %}Simulated · {% endif %}{{ row.duration_ms }} ms · {{ row.usage.lm_calls }} model calls ·
+    {{ row.usage.total_tokens if row.usage.total_tokens is number else "—" }} tokens ·
+    {{ "Recorded cost (may include cache hits)" if case else "Reported cost" }}:
+    {{ "$%.8f"|format(row.usage.cost) if row.usage.cost is number else "unavailable" }}
+  </p>
+  {% for step in row.steps %}
+  <section>
+    <h3>Round {{ step.round }} · {{ step.duration_ms }} ms</h3>
+    Recommended <strong>{{ step.recommended or "—" }}</strong> → Executed <strong>{{ step.executed or "—" }}</strong>
+    {% if step.forced or step.fallback %} · {{ step.forced or step.fallback }}{% endif %}
+    {% if step.shadow %}<p class="muted">Shadow only (same input, no execution):
+      {% for name, action in step.shadow.items() %}
+      {{ name }}: {{ action }}{% if action != step.recommended %} (disagrees){% endif %}{{ " · " if not loop.last }}
+      {% endfor %}</p>{% endif %}
+    <p class="mono">Before · {{ step.before|join(" → ") }}<br>After &nbsp;·
+      {% for id in step.after %}<span class="{{ 'changed' if step.before[loop.index0] != id }}">{{ id }}</span>{{ " → " if not loop.last }}{% endfor %}
+    </p>
+  </section>
+  {% else %}<p>No policy step executed.</p>{% endfor %}
+  <strong>Cited document IDs:</strong> {{ row.citation_ids|join(", ") or "None" if row.citation_ids is defined and row.citation_ids is not none else "Unavailable" }}
+  {% if row.forced_stop %} · Forced stop: {{ row.forced_stop }}{% endif %}
+</article>
+{% endfor %}
+{% endblock %}

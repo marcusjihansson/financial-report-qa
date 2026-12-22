@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Research reports{% endblock %}
+{% block content %}
+<h1>Research reports</h1>
+<p>Current service: {{ embedding_model }} · calibration {{ calibration }}. Each study below uses its own evaluation population.</p>
+<div class="grid-2 studies">
+{% for card in cards %}
+  <section class="card">
+    <h2>{{ card.title }}</h2>
+    {% if card.unavailable %}
+    <p class="muted">Report unavailable or incompatible.</p>
+    {% else %}
+    <p class="muted">{{ card.revision }} · n = {{ card.n }}<br>
+      Embedding: {{ card.embedding or "—" }} · Calibration: {{ card.calibration or "—" }}</p>
+    <table>
+      <thead><tr><th>Measurement</th><th class="num">{{ card.metric }}</th></tr></thead>
+      <tbody>{% for label, value in card["values"].items() %}
+        <tr><td>{{ label }}</td><td class="num">
+          {% if value is none %}—
+          {% elif card.metric == "Median speedup vs NumPy" %}{{ "%.2f×"|format(value) }}
+          {% elif card.metric == "F1 gain" %}{{ "%+.2f pp"|format(value*100) }}
+          {% else %}{{ "%.2f%%"|format(value*100) }}{% endif %}
+        </td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% endif %}
+  </section>
+{% endfor %}
+</div>
+<p class="muted">— = unavailable or inapplicable. Native speedups cover search only. The finance F1 study used full precision. Oracle gains use hindsight.</p>
+{% endblock %}

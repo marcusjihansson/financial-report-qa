@@ -99,6 +99,45 @@ The fixed-passage experiment fits on 12 queries and measures the frozen policy o
 
 Run `.venv/bin/python -m unittest discover -s tests -v` for the offline suite. The optional pgvector test needs `LRP_TEST_DATABASE_URL` pointing to an **empty, disposable** database; it creates a two-dimensional test collection and checks encoder isolation across restarts.
 
+### Dashboard, reports and traces
+
+The [dashboard](http://127.0.0.1:8000/dashboard) counts logged score and
+retrieval decisions. [Reports](http://127.0.0.1:8000/reports) reads the
+aggregate study files under `results/`, the synthetic report next to the
+checkpoint, and the compatible validation snapshot. Missing studies are marked
+unavailable. The historical action labels, live retrieval metrics, answer F1,
+hindsight gains and search benchmarks have different denominators.
+
+1. In **Playground → Answer**, run a policy. With no provider, the preset
+   requirements let you inspect policy decisions and the eventual abstention.
+2. Select **Inspect stored trace**. The [trace viewer](http://127.0.0.1:8000/traces)
+   displays ranked document IDs before and after each step, recommendations,
+   executed actions, fallback reasons, usage and citations. Shadow baselines
+   see the same inputs without running any retrieval or generation. Quotes
+   and answer text appear only in the initial response.
+3. To compare independently executed policies, set `REPLAY_TRACES` to a
+   trusted [replay](#phase-7-paired-answer-evaluation) `traces.jsonl` file before startup,
+   for example `runs/fixture/traces.jsonl`. The app loads one file per worker.
+   The viewer compares first recommendations within a case only when the
+   context mode, encoder, calibration mode and ordered candidates match.
+   Recorded costs can include the original cost of cached calls.
+
+`X-Request-ID` links the HTTP response to a structured event with the route
+template, method, status and elapsed time. For `POST /v1/answer`, use that
+same UUID with `GET /v1/traces/{request_id}`. PostgreSQL retains traces across
+restarts; the in-memory store loses them. These traces omit text. The separate
+decision telemetry can contain queries, and server access logs can include URLs.
+
+**Local hosting controls.** Compose binds both services to loopback.
+`CORPUS_READ_ONLY=1` skips startup seeding and blocks document creation and
+deletion. Populate the database first. Calibration, traces and telemetry can
+still be written. `EXPENSIVE_RPM` defaults to 30 requests per rolling minute
+per route per worker for answers, retrieval, finance search, ingestion and
+experiment discovery. Validation and scoring benchmarks each allow at most
+three per minute. Excess requests return 429 with `Retry-After` in seconds.
+Limits are shared by clients and reset on restart. The app has no authentication;
+use an authenticated gateway with shared limits before exposing it beyond localhost.
+
 ### Finance search
 
 `POST /v1/finance/search` returns five ranked TAT-QA passages with IDs, text and

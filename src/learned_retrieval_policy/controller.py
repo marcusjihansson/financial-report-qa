@@ -98,8 +98,9 @@ class AnswerRun:
             "ms": max(0, round((self.deadline - monotonic()) * 1000)),
         }
 
-    def run(self):
-        request_id = str(uuid4())
+    def run(self, *, request_id=None, shadow=False):
+        self.shadow = shadow
+        request_id = request_id or str(uuid4())
         try:
             output = self.loop()
             reason = "stop"
@@ -116,6 +117,7 @@ class AnswerRun:
             values = [call.get(key) for call in self.session.calls]
             usage[key] = sum(values) if None not in values else None
         metadata = {
+            "citation_ids": [c["document_id"] for c in output["citations"]],
             "request_id": request_id,
             "status": output["status"],
             "termination_reason": reason,
@@ -198,6 +200,12 @@ class AnswerRun:
                     self.deadline, self.pipeline.registry.decide, req.policy_id, context
                 )
                 step["recommended"] = decision.action
+                if self.shadow:
+                    step["shadow"] = {
+                        name: self.pipeline.registry.decide(name, context).action
+                        for name in ("always-stop", "heuristic")
+                        if name != req.policy_id
+                    }
                 if decision.action == "stop":
                     step["executed"] = "stop"
                     return answer()

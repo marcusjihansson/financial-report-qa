@@ -140,6 +140,18 @@ class ReasoningAPITests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(body["status"], "answered")
                 self.assertEqual(body["steps"][0]["before"][0], first)
                 self.assertEqual(body["citations"][0]["document_id"], first)
+                request_id = answer.headers["x-request-id"]
+                self.assertEqual(request_id, body["request_id"])
+                trace = (await client.get(f"/v1/traces/{request_id}")).raise_for_status().json()
+                self.assertEqual(trace["citation_ids"], [first, first])
+                self.assertEqual(trace["steps"], body["steps"])
+                self.assertIn("heuristic", trace["steps"][0]["shadow"])
+                self.assertNotIn("Oslo", str(trace))
+                self.assertNotIn(QUESTION, str(trace))
+                if find_spec("jinja2"):
+                    page = await client.get(f"/traces?run={request_id}")
+                    self.assertIn(f"Cited document IDs:</strong> {first}", page.text)
+                    self.assertIn("Reported cost:\n    unavailable", page.text)
                 self.assertEqual(body["initial_search"]["ranks"][0]["bm25"], 1)
                 self.assertEqual(len(body["usage"]["calls"]), 3)
                 rejected = await client.post(
