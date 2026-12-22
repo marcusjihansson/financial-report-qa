@@ -1172,6 +1172,11 @@ comparisons = [
 dspy = [
     { name = "dspy" },
 ]
+finance = [
+    { name = "sentence-transformers" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+]
 finetune = [
     { name = "accelerate" },
     { name = "datasets" },
@@ -1253,16 +1258,18 @@ requires-dist = [
     { name = "pydantic", marker = "extra == 'serve'", specifier = ">=2,<3" },
     { name = "python-multipart", marker = "extra == 'app'", specifier = ">=0.0.20" },
     { name = "scikit-learn", marker = "extra == 'outcomes'", specifier = ">=1.6,<2" },
+    { name = "sentence-transformers", marker = "extra == 'finance'", specifier = ">=6.3,<7" },
     { name = "sentence-transformers", marker = "extra == 'finetune'", specifier = ">=6.3,<7" },
     { name = "setuptools", marker = "extra == 'native'", specifier = ">=75" },
     { name = "threadpoolctl", marker = "extra == 'comparisons'", specifier = ">=3,<4" },
     { name = "tokenizers", marker = "extra == 'rerank'", specifier = ">=0.21,<1" },
+    { name = "torch", marker = "extra == 'finance'", specifier = ">=2.6,<3", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torch", marker = "extra == 'finetune'", specifier = ">=2.6,<3", index = "https://download.pytorch.org/whl/cpu" },
     { name = "torch", marker = "extra == 'train'", specifier = ">=2.6,<3", index = "https://download.pytorch.org/whl/cpu" },
     { name = "uvicorn", marker = "extra == 'app'", specifier = ">=0.32,<1" },
     { name = "uvicorn", marker = "extra == 'serve'", specifier = ">=0.32,<1" },
 ]
-provides-extras = ["comparisons", "outcomes", "train", "cloud", "finetune", "serve", "native", "retrieval", "app", "dspy", "hotpot", "rerank"]
+provides-extras = ["finance", "comparisons", "outcomes", "train", "cloud", "finetune", "serve", "native", "retrieval", "app", "dspy", "hotpot", "rerank"]
 
 [[package]]
 name = "loguru"

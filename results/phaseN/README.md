@@ -1,7 +1,8 @@
 # Phase N — CPU retrieval
 
 **[N7 result](#n7--retrieval-gate):** INT8 × 128 with 25 candidates rescored
-in FP32 passed the retrieval gates. The application still defaults to NumPy.
+in FP32 passed the retrieval gates. [N8](#n8--finance-service) enables it on
+supported CPUs for the configured finance endpoint, with exact NumPy fallback.
 
 ## N1 — exact NumPy retrieval baseline
 
@@ -515,4 +516,54 @@ export HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 uv run --locked --extra native --extra finetune --extra outcomes python scripts/build_native.py
 uv run --locked --extra native --extra finetune --extra outcomes python benchmarks/native_gate.py
 uv run --locked --extra native --extra finetune --extra outcomes python benchmarks/native_gate.py --test
+```
+
+## N8 — finance service
+
+The [implementation](../../src/learned_retrieval_policy/finance/search.py)
+uses the N7 configuration only for its tuned finance snapshot. Ordinary
+playground embeddings have no validated Matryoshka prefix. The general
+vector stores, HotpotQA path and original finance evaluator are unchanged.
+See the [case study](../../docs/native-retrieval-case-study.md) for the
+engineering tradeoffs and the [setup instructions](../../README.md#finance-search)
+for the endpoint.
+
+Each worker verifies the model weights, corpus order and matrix checksum,
+then builds the index once during application startup. `auto` selects VNNI
+only when both the extension and the CPU support it. Otherwise the worker
+performs exact NumPy search over all 384 components. This fallback changes
+the ranking method, so the endpoint and health response identify the
+active backend. `vnni` explicitly requires the accelerated path. The
+encoder runs under a per-worker lock; N5 concurrent throughput describes
+search on precomputed queries, not HTTP throughput.
+
+### Container verification
+
+Both builds passed offline ASGI smoke tests under rootless Podman with the
+15,910-passage snapshot. The native image selected `int8_128_25_vnni`;
+forcing NumPy in that image and running the extension-free image in auto
+mode both selected `numpy_fp32`. All three requests returned HTTP 200 with
+five distinct hits. These are functional checks, not new timing measurements.
+
+Build both variants with `WITH_FINANCE=1`. The script below exercises the
+FastAPI lifespan, health response and search route through ASGI. It uses
+the prepared snapshot and example policy checkpoint, verifies five distinct
+passages with finite descending scores and prints no corpus text. The example
+assumes a VNNI host. All snapshot files are mounted read-only.
+
+```sh
+podman build --build-arg WITH_FINANCE=1 -t localhost/lrp-n8:native .
+podman build --build-arg WITH_FINANCE=1 --build-arg BUILD_NATIVE=0 -t localhost/lrp-n8:numpy .
+smoke() {
+  podman run --rm --network none \
+    -v "$PWD/runs/native/serve:/finance:ro" \
+    -v "$PWD/runs/example/policy.pt:/policy.pt:ro" \
+    -v "$PWD/scripts/smoke_finance.py:/smoke.py:ro" \
+    -e POLICY_CHECKPOINT=/policy.pt -e FINANCE_SEARCH_DIR=/finance \
+    -e EMBEDDING_BACKEND=hash -e SEED_CORPUS_ON_START=0 -e HF_HUB_OFFLINE=1 \
+    -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+    "localhost/lrp-n8:$1" python /smoke.py "$2"
+}
+smoke native int8_128_25_vnni
+smoke numpy numpy_fp32
 ```

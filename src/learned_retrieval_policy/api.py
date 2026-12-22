@@ -22,6 +22,7 @@ from .controller import AnswerRequest, AnswerRun
 from .embeddings import Embedder, create_embedder
 from .evaluation import evaluate
 from .evidence import BackendChoice, benchmark_backends, native_available
+from .finance.search import FinanceSearch
 from .policies.base import Action, DecisionContext, PolicyDecision
 from .policies.registry import DEFAULT_POLICY, build_registry
 from .policies.transformer import TransformerPolicy
@@ -68,6 +69,11 @@ class RetrieveRequest(BaseModel):
     top_k: int = Field(default=3, ge=3, le=10)
 
 
+class FinanceSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question: str = Field(min_length=1, max_length=1000)
+
+
 class DocumentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=200)
@@ -90,6 +96,7 @@ class AppRuntime:
     calibrator_path: Path
     pipeline: RetrievalPipeline
     provider: Provider | None
+    finance: FinanceSearch | None = None
     validation_report: dict[str, Any] | None = None
 
 
@@ -178,6 +185,10 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         try:
+            if root := os.getenv("FINANCE_SEARCH_DIR"):
+                runtime.finance = FinanceSearch.load(
+                    Path(root), os.getenv("FINANCE_SEARCH_BACKEND", "auto")
+                )
             if (
                 os.getenv("SEED_CORPUS_ON_START", "1") == "1"
                 and runtime.store.count_documents() == 0
@@ -185,6 +196,7 @@ def create_app() -> FastAPI:
                 seed_benchmark_corpus(runtime.store, runtime.embedder)
             yield
         finally:
+            runtime.finance = None
             runtime.store.close()
 
     app = FastAPI(
@@ -202,6 +214,12 @@ def create_app() -> FastAPI:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    @app.post("/v1/finance/search")
+    def finance_search(req: FinanceSearchRequest) -> dict[str, Any]:
+        if runtime.finance is None:
+            raise HTTPException(503, "Finance search is not configured")
+        return runtime.finance.search(req.question)
+
     @app.get("/health")
     def health():
         return {
@@ -213,6 +231,7 @@ def create_app() -> FastAPI:
             "embedding_dim": runtime.embedder.dim,
             "calibration_status": runtime.pipeline.calibration[1],
             "native_available": native_available(),
+            "finance_search_backend": runtime.finance.backend if runtime.finance else None,
             "reasoning_configured": runtime.provider is not None,
         }
 

@@ -13,6 +13,10 @@ dependencies = []
 learned-retrieval-policy = "learned_retrieval_policy:main"
 
 [project.optional-dependencies]
+finance = [
+    "sentence-transformers>=6.3,<7",
+    "torch>=2.6,<3",
+]
 comparisons = [
     "bm25s==0.3.17",
     "faiss-cpu==1.16.1",

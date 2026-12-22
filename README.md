@@ -6,6 +6,8 @@ Should a retrieval assistant stop, search again, or rerank its evidence? I fine-
 
 A public follow-up with outcome-derived labels reached the same conclusion: on 300 preregistered test questions, every adaptive policy lost about five F1 points to always stopping, and models trained on measured outcomes found none of the rare cases where another action helped. [Read the case study](docs/decision-policy-case-study.md).
 
+[CPU retrieval for financial reports](docs/native-retrieval-case-study.md) follows the work from a slower scalar C++ prototype to an INT8 search service, with paired measurements against NumPy, FAISS and a separate pgvector comparison.
+
 ## Reproduce the comparison
 
 From the project root with [uv](https://docs.astral.sh/uv/) and Python 3.11+:
@@ -94,6 +96,57 @@ Run validation from the UI to fit score mappings and record a live search snapsh
 The fixed-passage experiment fits on 12 queries and measures the frozen policy on 12 other queries from disjoint families. Its accuracy describes those supplied triples only. Live retrieval searches all 24 queries and reports reference overlap and recall of annotated supporting passages, without assigning action labels to changed rankings. Rerun after changing the corpus.
 
 Run `.venv/bin/python -m unittest discover -s tests -v` for the offline suite. The optional pgvector test needs `LRP_TEST_DATABASE_URL` pointing to an **empty, disposable** database; it creates a two-dimensional test collection and checks encoder isolation across restarts.
+
+### Finance search
+
+`POST /v1/finance/search` returns five ranked TAT-QA passages with IDs, text and
+full-width FP32 similarity scores. It runs locally without an LLM. This optional
+endpoint uses its own immutable snapshot, separate from the editable playground
+corpus. It returns HTTP 503 when `FINANCE_SEARCH_DIR` is unset.
+
+Start with the example policy checkpoint above and the **trusted [Phase 12b
+seed-0 model](results/phase12b/README.md)** in `runs/finance/tuned-s0/`.
+The weights are not bundled. The preparation command uses the pinned
+[TAT-QA dataset](https://github.com/NExTplusplus/TAT-QA) (Zhu et al., ACL 2021,
+CC BY 4.0), downloading missing files. It copies the local model and exports
+only passage IDs and text alongside document vectors. It reuses the N7 matrix
+when its checksum matches, otherwise encoding the corpus locally. Use a fresh
+`--output` directory to rebuild. Keep snapshots private and out of Git.
+
+```sh
+uv sync --locked --extra train --extra app --extra retrieval --extra finance --extra native
+.venv/bin/python scripts/build_native.py
+.venv/bin/python -m learned_retrieval_policy.finance.search
+export FINANCE_SEARCH_DIR="$PWD/runs/native/serve"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+.venv/bin/learned-retrieval-policy serve
+```
+
+```sh
+curl -s http://127.0.0.1:8000/v1/finance/search \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"Which operating expenses were incurred during the fiscal year?"}'
+```
+
+`FINANCE_SEARCH_BACKEND=auto` uses INT8 × 128 → 25 with the native extension
+and AVX-512 VNNI, otherwise exact FP32 NumPy. `numpy` forces exact search;
+`vnni` requires hardware support and a compiled extension. Missing or corrupt
+configured artifacts fail startup. `GET /health` reports `finance_search_backend`
+as `int8_128_25_vnni`, `numpy_fp32` or `null`. The existing `native_available`
+field describes the separate policy evidence scorer. `encoding_ms` includes
+waiting for the per-worker encoder lock. `search_ms` covers ranking, excluding
+response construction. Each worker loads its own model and index.
+
+For a container, mount the prepared directory read-only. Add `--build-arg
+BUILD_NATIVE=0` to exercise the exact fallback without compiling extensions.
+The default image omits the optional finance encoder dependencies.
+
+```sh
+podman build --build-arg WITH_FINANCE=1 -t lrp-finance .
+podman run --rm -p 127.0.0.1:8000:8000 -v "$PWD/runs/native/serve:/finance:ro" \
+  -e FINANCE_SEARCH_DIR=/finance -e EMBEDDING_BACKEND=hash \
+  -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 lrp-finance
+```
 
 ### Compare decision policies
 

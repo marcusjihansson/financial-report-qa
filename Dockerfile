@@ -1,4 +1,4 @@
-# Multi-stage build: compiles optional C++17/Cython scoring kernel in builder stage
+# Optional C++17/Cython scoring and retrieval kernels; model assets stay outside the image.
 FROM python:3.11-slim AS builder
 
 WORKDIR /app
@@ -14,8 +14,11 @@ COPY benchmarks ./benchmarks
 COPY native ./native
 COPY scripts ./scripts
 
-RUN uv sync --locked --extra train --extra app --extra retrieval --extra native
-RUN .venv/bin/python scripts/build_native.py
+ARG WITH_FINANCE=0
+RUN case "$WITH_FINANCE" in 0) extra="" ;; 1) extra="--extra finance" ;; *) exit 2 ;; esac && \
+    uv sync --locked --extra train --extra app --extra retrieval --extra native $extra
+ARG BUILD_NATIVE=1
+RUN case "$BUILD_NATIVE" in 0) true ;; 1) .venv/bin/python scripts/build_native.py ;; *) exit 2 ;; esac
 
 FROM python:3.11-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libstdc++6 \
