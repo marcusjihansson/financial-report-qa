@@ -1,5 +1,8 @@
 # Phase N — CPU retrieval
 
+**[N7 result](#n7--retrieval-gate):** INT8 × 128 with 25 candidates rescored
+in FP32 passed the retrieval gates. The application still defaults to NumPy.
+
 ## N1 — exact NumPy retrieval baseline
 
 The [protocol](../../src/learned_retrieval_policy/experiments/protocol-native.json)
@@ -268,7 +271,7 @@ claim. Batch and concurrent throughput remain to be measured for finalists.
 
 After N1 preparation and rebuilding the extension, use the same one-thread
 settings. The first step needs local seed-0 weights. It encodes only dev
-questions. No Phase N test questions have been evaluated.
+questions. N4 evaluated no test questions.
 
 ```sh
 uv run --locked --extra finetune --extra outcomes python benchmarks/cascades.py prepare
@@ -448,4 +451,68 @@ After N1 and N4 input preparation, from the repository root:
 export PYTHONHASHSEED=0 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
 uv run --locked --extra comparisons python benchmarks/test_lexical.py
 nice -n 15 taskset -c 0 uv run --locked --extra comparisons python benchmarks/lexical.py
+```
+
+## N7 — retrieval gate
+
+**Pass for integration.** We committed [one candidate](selection.json) in
+`7aaad7d` and the [evaluator](../../benchmarks/native_gate.py) in `4552782`
+before the single Phase N test evaluation. We chose the highest dev Recall@5
+among qualifying N5 finalists: INT8 cosine search over the normalized first
+128 dimensions, followed by full FP32 × 384 rescoring of 25 rows. This priority
+was chosen after reviewing dev results. The same candidate led four-worker
+throughput in both N5 sessions. The 64-dimensional alternative had lower
+repeat p95, and FAISS HNSW 200 had the lowest qualifying 100k median.
+
+### Quality
+
+The [test report](test.json) covers all 1,663 annotated questions in the
+pooled 15,910-chunk corpus. Phase 12b and the finance answer experiment
+previously used this split, so it provides no independent replication.
+Both arms use identical seed-0 embeddings. Recall averages the fraction
+of each question's gold chunks retrieved.
+
+| Method | Recall@1 | Recall@3 | Recall@5 | Recall@10 | nDCG@10 |
+|---|---:|---:|---:|---:|---:|
+| NumPy FP32 × 384 | 30.00% | 44.65% | 51.06% | 59.82% | 46.31% |
+| INT8 × 128 → 25 → FP32 | 30.00% | 44.38% | 50.79% | 59.28% | 46.05% |
+
+Recall@5 fell **0.27 percentage points** (paired 95% bootstrap CI **−0.66
+to +0.12**; 10,000 question resamples, seed 0). The lower bound exceeded
+the frozen −1.00 point floor. This supports the stated tolerance; a small
+loss remains plausible. The shortlist contained 96.25% of FP32's top five
+and 69.25% of annotated gold chunks on average. Final top-five overlap was
+96.25%. No answer generation or answer F1 was evaluated.
+
+### Performance and correctness
+
+Both frozen N5 sessions cleared the ≥2× median speed requirement and the
+deployment p95 requirement on the Ryzen AI 9 365. The speed workload used
+100k synthetic rows. The tail workload used the real corpus. All figures
+include query conversion and rescoring, excluding query encoding.
+
+| N5 session | 100k speedup | NumPy p95 at 15,910 | INT8 cascade p95 at 15,910 |
+|---|---:|---:|---:|
+| [Sweep](faiss.json) | 8.90× | 1.903 ms | 0.337 ms |
+| [One HNSW setting](faiss-200.json) | 8.24× | 1.827 ms | 0.339 ms |
+
+All 1,668 dev shortlists matched in order across VNNI, scalar C++ and the
+NumPy INT8 reference. The rescored top five also matched. The portable-only
+build, ASan/UBSan checks and Python fallback tests passed. The measured
+speedups apply to the VNNI machine; other CPUs need separate measurements.
+The first stage adds 132 bytes per row to the 1,536-byte FP32 matrix.
+
+### Reproduce N7
+
+Use the N1 and N4 caches, pinned local weights and the one-thread settings
+above. The default command checks the committed selection, N5 timings and
+input hashes, then checks dev parity. `--test` explicitly evaluates both arms
+and writes `runs/native/native-gate.json` once in a fresh reproduction.
+See N2 and N3 for the standalone sanitizer and portable builds.
+
+```sh
+export HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+uv run --locked --extra native --extra finetune --extra outcomes python scripts/build_native.py
+uv run --locked --extra native --extra finetune --extra outcomes python benchmarks/native_gate.py
+uv run --locked --extra native --extra finetune --extra outcomes python benchmarks/native_gate.py --test
 ```

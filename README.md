@@ -369,6 +369,8 @@ The second command uses your Modal account and may incur charges. Use the downlo
 
 ## Native scoring experiment
 
+[Phase N7: retrieval gate](results/phaseN/README.md#n7--retrieval-gate) passed. An INT8 scan over 128 dimensions followed by full FP32 rescoring of 25 candidates sped up median search **8.24–8.90×** versus optimized NumPy at 100k synthetic vectors. On 1,663 previously used TAT-QA test questions, Recall@5 changed from 51.06% to 50.79% (−0.27 percentage points, paired 95% CI −0.66 to +0.12), within the one-point tolerance. These are retrieval results; answer generation was excluded.
+
 [Phase N1: corpus search](results/phaseN/README.md) compares full sorting with deterministic NumPy partial top-k. Median search time fell from 1.33 to 0.71 ms on 15,910 TAT-QA vectors and from 106.77 to 36.84 ms on a synthetic million-vector workload. These timings exclude query encoding.
 
 [Phase N2: scalar C++17 search via Cython](results/phaseN/README.md#n2--scalar-c17-reference) matched all 1,152 ordered top-five comparisons. Optimized NumPy was faster at every size and remains the default.

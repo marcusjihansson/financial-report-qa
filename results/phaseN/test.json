@@ -1,0 +1,64 @@
+{
+  "protocol": "native-retrieval-v1",
+  "selection_sha256": "606c134c7f2d7117c97f7ea0aa4d9c5743f164bc2b15463aacd073da6b8cec89",
+  "candidate": "int8_128_25",
+  "timing_sessions": {
+    "faiss.json": {
+      "speedup_100k": 8.898580002288718,
+      "p95_ms_15910": 0.3365522499999999,
+      "numpy_p95_ms_15910": 1.9027086499999992,
+      "speed_pass": true,
+      "tail_pass": true
+    },
+    "faiss-200.json": {
+      "speedup_100k": 8.23603395819908,
+      "p95_ms_15910": 0.33860435,
+      "numpy_p95_ms_15910": 1.8267932499999997,
+      "speed_pass": true,
+      "tail_pass": true
+    }
+  },
+  "ordered_dev_shortlists_matched": 1668,
+  "native_backends": [
+    "scalar",
+    "avx2",
+    "avx512",
+    "vnni"
+  ],
+  "documents_sha256": "33dcc402374942080602bdd5570323db67cdf7731e26cc60f7271c66a953c1d7",
+  "dev_sha256": "88d42f11afed2af2aefce73e6014645531216162659a30023e054564d0c0a01c",
+  "split": "test",
+  "previously_used_in": "Phase 12b and finance answer evaluation",
+  "versions": {
+    "numpy": "2.4.6",
+    "torch": "2.15.0+cpu",
+    "sentence-transformers": "6.3.0"
+  },
+  "query_vectors_sha256": "9ba1d2c07ef9818835a6ac408eb28b3581170f64cf3381be8d28bbcef822318e",
+  "test": {
+    "questions": 1663,
+    "reference": {
+      "recall@1": 0.2999799559029866,
+      "recall@3": 0.4465023050711565,
+      "recall@5": 0.5106491423989921,
+      "recall@10": 0.5981817140566389,
+      "ndcg@10": 0.4631054527509961
+    },
+    "rescored": {
+      "recall@1": 0.2999799559029866,
+      "recall@3": 0.44379635197434353,
+      "recall@5": 0.5079431893021791,
+      "recall@10": 0.5927698078630129,
+      "ndcg@10": 0.4604533839711267,
+      "overlap@5": 0.9624774503908599,
+      "fp32_coverage@5": 0.9624774503908599,
+      "gold_coverage": 0.6924748732926725,
+      "delta_recall@5_ci": [
+        -0.00661455201443175,
+        0.0012026458208057728
+      ]
+    },
+    "delta_recall@5": -0.0027059530968129852,
+    "quality_pass": true
+  }
+}
