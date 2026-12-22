@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Report explorer · Finance{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/finance.css">{% endblock %}
+{% block content %}
+<div id="finance">
+  <div class="eyebrow">Finance &nbsp; / &nbsp; TAT-QA</div>
+  <h1>Report explorer</h1>
+  {% if finance %}
+  <p class="intro">Search {{ "{:,}".format(finance.passages|length) }} annual report excerpts. Inspect the source behind each figure.</p>
+  <form id="ask">
+    <div class="switches">
+      <label for="mode">Mode</label>
+      <select id="mode">
+        <option value="guided">Guided examples</option>
+        <option value="search">Local search</option>
+        {% if live %}<option value="live">Live answer · OpenRouter</option>{% endif %}
+      </select>
+      <div id="examples" aria-label="Example questions">
+        {% for label, question in examples.items() %}
+        <button type="button" class="example" data-question="{{ question }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+    </div>
+    <label for="question" class="visually-hidden">Question about a financial report</label>
+    <div class="query">
+      <textarea id="question" maxlength="1000" required rows="3" readonly>{{ examples["Calculate"] }}</textarea>
+      <button id="submit" type="submit">Run example</button>
+    </div>
+    <p id="notice"></p>
+  </form>
+  <div id="progress" role="status" aria-live="polite"></div>
+  <div id="output" hidden>
+    <div class="columns">
+      <section id="answer" aria-label="Answer and evidence"></section>
+      <section class="sources" aria-label="Retrieved sources">
+        <div class="source-heading"><h2>Source passages</h2><div id="tabs" aria-label="Choose passage"></div></div>
+        <div id="source" tabindex="-1"></div>
+      </section>
+    </div>
+    <div id="stats"></div>
+  </div>
+  {% else %}
+  <p class="intro">The finance snapshot is not configured.</p>
+  <section class="setup">
+    <h2>Set up local retrieval</h2>
+    <p>With the Phase 12b seed-0 model and finance dependencies installed, prepare the snapshot from the project root:</p>
+    <pre>python -m learned_retrieval_policy.finance.search</pre>
+    <p>Set <code>FINANCE_SEARCH_DIR=runs/native/serve</code> and restart the service. Guided examples and search work without an API key.</p>
+  </section>
+  {% endif %}
+  <footer>
+    <span>Excerpts may come from different reports. Check the report, year and units before using an answer.</span>
+    <a href="https://github.com/NExTplusplus/TAT-QA">TAT-QA · Zhu et al. · CC BY 4.0 ↗</a>
+  </footer>
+</div>
+{% endblock %}
+{% block scripts %}{% if finance %}<script src="/static/finance.js"></script>{% endif %}{% endblock %}

@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}Adaptive Retrieval Policy{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css" />
+  {% block styles %}{% endblock %}
 </head>
 <body>
   <header>
     <div class="brand">Learned <span>Retrieval Policy</span></div>
     <nav>
       <a href="/" class="{{ 'active' if active == 'playground' else '' }}">Playground</a>
+      <a href="/finance" class="{{ 'active' if active == 'finance' else '' }}">Finance</a>
       <a href="/validation" class="{{ 'active' if active == 'validation' else '' }}">Score Validation</a>
       <a href="/dashboard" class="{{ 'active' if active == 'dashboard' else '' }}">Dashboard</a>
       <a href="/corpus" class="{{ 'active' if active == 'corpus' else '' }}">Corpus ({{ doc_count }})</a>

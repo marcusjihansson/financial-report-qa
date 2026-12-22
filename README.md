@@ -8,6 +8,8 @@ A public follow-up with outcome-derived labels reached the same conclusion: on 3
 
 [CPU retrieval for financial reports](docs/native-retrieval-case-study.md) follows the work from a slower scalar C++ prototype to an INT8 search service, with paired measurements against NumPy, FAISS and a separate pgvector comparison.
 
+The [finance demo](#finance-demo) lets you trace a calculated answer to individual table cells, compare retrieved passages and see why a question about a missing year goes unanswered.
+
 ## Reproduce the comparison
 
 From the project root with [uv](https://docs.astral.sh/uv/) and Python 3.11+:
@@ -147,6 +149,41 @@ podman run --rm -p 127.0.0.1:8000:8000 -v "$PWD/runs/native/serve:/finance:ro" \
   -e FINANCE_SEARCH_DIR=/finance -e EMBEDDING_BACKEND=hash \
   -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 lrp-finance
 ```
+
+### Finance demo
+
+After [finance search setup](#finance-search), open [Report explorer](http://127.0.0.1:8000/finance).
+The page starts with a local calculation. Click a citation to focus the source
+cell, or use the numbered buttons to inspect the other retrieved passages.
+
+| Mode | What happens |
+|---|---|
+| Guided examples | Three fixed questions run real retrieval. Hand-selected row and year rules locate cells in the retrieved report. The shared evidence checks and calculator run locally. No LLM is involved. |
+| Local search | Enter a question to inspect the top five passages without generating an answer. |
+| Live answer | Opt in to the dev-selected GEPA planner, Gemma evidence extraction and relevance verification via OpenRouter. The application checks citations and evaluates arithmetic over the cited numbers. |
+
+For **live answers**, use the trusted model snapshot above and a local `.env`
+containing `OPENROUTER_API_KEY`. Run from the repository root:
+
+```sh
+uv sync --locked --extra train --extra app --extra retrieval --extra finance --extra native --extra dspy
+set -a && source .env && set +a
+export FINANCE_SEARCH_DIR="$PWD/runs/native/serve" FINANCE_LIVE=1
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+.venv/bin/learned-retrieval-policy serve
+```
+
+`POST /v1/finance/answer` requires `question` and an explicit `mode` of
+`guided` or `live`. Live mode sends the question and retrieved excerpts to
+OpenRouter. Use non-sensitive inputs and keep the service on localhost:
+the demo has no user authentication. The shared SQLite ledger caps demo
+spend at $5 **per ledger**. Preserve `runs/finance-demo/ledger.sqlite`
+between runs; mount a persistent `/app/runs/finance-demo` directory if
+enabling live calls in containers. The default live setting is off.
+
+The [demo checks and limitations](results/finance/demo.md) explain what
+was verified. The input reports can be ambiguous, and matching a cell
+does not establish that it came from the intended company.
 
 ### Compare decision policies
 

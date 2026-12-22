@@ -11,7 +11,7 @@ from hashlib import sha256
 from importlib.resources import files
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from filelock import FileLock, Timeout
@@ -22,6 +22,7 @@ from .controller import AnswerRequest, AnswerRun
 from .embeddings import Embedder, create_embedder
 from .evaluation import evaluate
 from .evidence import BackendChoice, benchmark_backends, native_available
+from .finance import demo as finance_demo
 from .finance.search import FinanceSearch
 from .policies.base import Action, DecisionContext, PolicyDecision
 from .policies.registry import DEFAULT_POLICY, build_registry
@@ -74,6 +75,10 @@ class FinanceSearchRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
 
 
+class FinanceAnswerRequest(FinanceSearchRequest):
+    mode: Literal["guided", "live"]
+
+
 class DocumentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=200)
@@ -97,6 +102,7 @@ class AppRuntime:
     pipeline: RetrievalPipeline
     provider: Provider | None
     finance: FinanceSearch | None = None
+    finance_program: Any = None
     validation_report: dict[str, Any] | None = None
 
 
@@ -189,6 +195,10 @@ def create_app() -> FastAPI:
                 runtime.finance = FinanceSearch.load(
                     Path(root), os.getenv("FINANCE_SEARCH_BACKEND", "auto")
                 )
+            if os.getenv("FINANCE_LIVE") == "1":
+                if runtime.finance is None:
+                    raise ValueError("FINANCE_LIVE=1 requires FINANCE_SEARCH_DIR")
+                runtime.finance_program = finance_demo.live_program()
             if (
                 os.getenv("SEED_CORPUS_ON_START", "1") == "1"
                 and runtime.store.count_documents() == 0
@@ -196,6 +206,7 @@ def create_app() -> FastAPI:
                 seed_benchmark_corpus(runtime.store, runtime.embedder)
             yield
         finally:
+            runtime.finance_program = None
             runtime.finance = None
             runtime.store.close()
 
@@ -220,6 +231,18 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "Finance search is not configured")
         return runtime.finance.search(req.question)
 
+    @app.post("/v1/finance/answer")
+    def finance_answer(req: FinanceAnswerRequest) -> dict[str, Any]:
+        if runtime.finance is None:
+            raise HTTPException(503, "Finance search is not configured")
+        if req.mode == "live" and runtime.finance_program is None:
+            raise HTTPException(503, "Live finance answers are disabled")
+        if req.mode == "guided" and req.question not in finance_demo.EXAMPLES.values():
+            raise HTTPException(422, "Choose one of the guided questions")
+        return finance_demo.respond(
+            runtime.finance, req.question, req.mode, runtime.finance_program
+        )
+
     @app.get("/health")
     def health():
         return {
@@ -232,6 +255,7 @@ def create_app() -> FastAPI:
             "calibration_status": runtime.pipeline.calibration[1],
             "native_available": native_available(),
             "finance_search_backend": runtime.finance.backend if runtime.finance else None,
+            "finance_live": runtime.finance_program is not None,
             "reasoning_configured": runtime.provider is not None,
         }
 

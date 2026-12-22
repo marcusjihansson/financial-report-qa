@@ -123,6 +123,7 @@ class FinanceEndpointTests(unittest.IsolatedAsyncioTestCase):
                 "SEED_CORPUS_ON_START": "0",
                 "FINANCE_SEARCH_DIR": directory,
                 "FINANCE_SEARCH_BACKEND": "numpy",
+                "FINANCE_LIVE": "0",
             }
             route = "/v1/finance/search"
             with (
@@ -136,6 +137,15 @@ class FinanceEndpointTests(unittest.IsolatedAsyncioTestCase):
                     async with app.router.lifespan_context(app):
                         health = (await client.get("/health")).json()
                         self.assertEqual(health["finance_search_backend"], "numpy_fp32")
+                        self.assertFalse(health["finance_live"])
+                        page = await client.get("/finance")
+                        self.assertIn("Guided examples", page.text)
+                        self.assertNotIn("Live answer · OpenRouter", page.text)
+                        for mode, status in (("live", 503), ("guided", 422)):
+                            response = await client.post(
+                                "/v1/finance/answer", json={"mode": mode, "question": "Custom?"}
+                            )
+                            self.assertEqual(response.status_code, status)
                         for question in (" ", "x" * 1001):
                             self.assertEqual(
                                 (await client.post(route, json={"question": question})).status_code,
@@ -152,3 +162,4 @@ class FinanceEndpointTests(unittest.IsolatedAsyncioTestCase):
                         async with app.router.lifespan_context(app):
                             response = await client.post(route, json={"question": "Revenue?"})
                             self.assertEqual(response.status_code, 503)
+                            self.assertIn("not configured", (await client.get("/finance")).text)

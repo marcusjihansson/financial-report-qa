@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ..evidence import native_available
+from ..finance.demo import EXAMPLES
 from ..policies.registry import DEFAULT_POLICY
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -62,6 +63,20 @@ def build_web_router() -> tuple[APIRouter, Callable[[FastAPI], None]]:
         ctx["default_policy"] = DEFAULT_POLICY
         ctx["reasoning"] = request.app.state.runtime.provider is not None
         return TEMPLATES.TemplateResponse(request, "playground.html", ctx)
+
+    @router.get("/finance", response_class=HTMLResponse)
+    def finance_page(request: Request):
+        runtime = request.app.state.runtime
+        return TEMPLATES.TemplateResponse(
+            request,
+            "finance.html",
+            {
+                **_base_context(request, "finance"),
+                "examples": EXAMPLES,
+                "finance": runtime.finance,
+                "live": runtime.finance_program is not None,
+            },
+        )
 
     @router.get("/validation", response_class=HTMLResponse)
     def validation_page(request: Request):
