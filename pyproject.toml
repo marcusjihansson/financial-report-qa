@@ -1,7 +1,8 @@
 [project]
 name = "learned-retrieval-policy"
 version = "0.1.0"
-description = "Train a small retrieval policy and replay a historical deployment decision"
+description = "Financial report QA with cited arithmetic, retrieval benchmarks and policy replay"
+license = "MIT"
 readme = "README.md"
 authors = [
     { name = "marcusjihansson", email = "115076179+marcusjihansson@users.noreply.github.com" }
@@ -83,6 +84,10 @@ rerank = [
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+source-exclude = ["**/*.so", "**/*.pyd"]
+wheel-exclude = ["**/*.so", "**/*.pyd"]
 
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }

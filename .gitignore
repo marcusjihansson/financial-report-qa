@@ -9,6 +9,16 @@ wheels/
 # Virtual environments
 .venv
 .env
+.env.*
+!.env.example
+*.sqlite*
+*.parquet
+*.npy
+*.npz
+*.onnx
+*.gguf
+*.pem
+*.key
 
 # Local research audit and model artifacts
 /.private/
