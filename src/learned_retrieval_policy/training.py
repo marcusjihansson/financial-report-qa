@@ -79,8 +79,11 @@ def experiment(output: Path, seed: int, epochs: int) -> dict:
         states, labels = test
         matrices = {}
         policy_logits = policy(states)
-        for name, logits in (("linear", linear(states)), ("head-only", head_only(states)),
-                             ("lora", policy_logits)):
+        for name, logits in (
+            ("linear", linear(states)),
+            ("head-only", head_only(states)),
+            ("lora", policy_logits),
+        ):
             cells = 3 * labels + logits.argmax(dim=1)
             matrices[name] = cells.bincount(minlength=9).view(3, 3).tolist()
         results = evaluate(matrices)
@@ -99,8 +102,9 @@ def experiment(output: Path, seed: int, epochs: int) -> dict:
         "actions": ACTIONS,
         "class_counts": {
             name: y.bincount(minlength=3).tolist()
-            for name, (_, y) in zip(("source", "train", "calibration", "test"),
-                                    (source, train, calibration, test))
+            for name, (_, y) in zip(
+                ("source", "train", "calibration", "test"), (source, train, calibration, test)
+            )
         },
         "training": history,
         "temperature": temperature,
@@ -108,8 +112,10 @@ def experiment(output: Path, seed: int, epochs: int) -> dict:
         "results": results,
     }
     output.mkdir(parents=True, exist_ok=True)
-    torch.save({"weights": policy.state_dict(), "temperature": temperature,
-                "format": "synthetic-v1"}, output / "policy.pt")
+    torch.save(
+        {"weights": policy.state_dict(), "temperature": temperature, "format": "synthetic-v1"},
+        output / "policy.pt",
+    )
     (output / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     return report
 

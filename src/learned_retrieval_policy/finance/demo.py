@@ -15,6 +15,12 @@ EXAMPLES = {
     "Missing year": "What were the 2035 bitcoin costs in the adjusted revenue reconciliation with Starbucks?",
 }
 TABLE = "bb0dbe68ed92d4dccf6674b82b976f98:table"
+SAMPLE_TABLE = "sample:payments:table"
+SAMPLE_QUESTIONS = {
+    "Calculate": "How much did total net revenue from payments increase from 2017 to 2018, in thousands of dollars?",
+    "Look up": "What were bitcoin costs in the 2018 payments report, in thousands of dollars?",
+    "Missing year": "What were bitcoin costs in the 2035 payments report?",
+}
 INSTRUCTIONS_SHA = "8a13b45f71b23600d0f2815da28e03845b1f5325b5d84b3cc0dccc710ea0fec6"
 
 
@@ -34,17 +40,60 @@ def live_program():
     return endtoend.apply_instructions(endtoend.build(meter), endtoend.load_instructions(path))
 
 
-def guided(question, chunks):
+def sample_search():
+    """Fictional data for the public walkthrough. No trained encoder required."""
+    from ..embeddings import HashEmbedder
+    from .search import FinanceSearch
+
+    class Encoder(HashEmbedder):
+        def encode(self, question, *, normalize_embeddings):
+            return self.embed_queries([question])[0]
+
+    passages = [
+        {
+            "id": SAMPLE_TABLE,
+            "text": (
+                "Payments report | Year ended | December 31\n"
+                "Line item | 2018 | 2017\n"
+                "USD in thousands |  | \n"
+                "Total net revenue | $8,740 | $6,320\n"
+                "Processing fees | $940 | $680\n"
+                "Network fees | $315 | $275\n"
+                "Bitcoin costs | $182 | $154"
+            ),
+        },
+        {
+            "id": "sample:payments:p1",
+            "text": "Payments include online purchases and card transactions.",
+        },
+        {"id": "sample:cards:p1", "text": "Card issuance expanded to three new markets."},
+        {"id": "sample:fees:p1", "text": "Network fees depend on transaction volume."},
+        {"id": "sample:savings:p1", "text": "Savings accounts accrue interest daily."},
+        {"id": "sample:loans:p1", "text": "Loan balances are reported after loss allowances."},
+    ]
+    model = Encoder()
+    matrix = model.embed_documents([p["text"] for p in passages])
+    search = FinanceSearch(model, passages, matrix, "numpy")
+    search.backend = "sample_hash"
+    return search
+
+
+def examples(search):
+    return SAMPLE_QUESTIONS if getattr(search, "backend", None) == "sample_hash" else EXAMPLES
+
+
+def guided(question, chunks, questions=EXAMPLES):
     """Hand-reviewed cell selections. Resolve values only from a retrieved table."""
-    position = next((i for i, c in enumerate(chunks, 1) if c["id"] == TABLE), None)
+    table_id = SAMPLE_TABLE if questions is SAMPLE_QUESTIONS else TABLE
+    position = next((i for i, c in enumerate(chunks, 1) if c["id"] == table_id), None)
     if not position:
         raise Abstain("missing_support")
     table = rows(chunks[position - 1])
-    arithmetic = question == EXAMPLES["Calculate"]
+    arithmetic = question == questions["Calculate"]
     years = (
         ["2018", "2017"]
         if arithmetic
-        else ["2035" if question == EXAMPLES["Missing year"] else "2018"]
+        else ["2035" if question == questions["Missing year"] else "2018"]
     )
     row = 4 if arithmetic else 7
     label = "Total net revenue" if arithmetic else "Bitcoin costs"
@@ -80,12 +129,13 @@ def guided(question, chunks):
         "expression": expression,
         "value": value,
         "unit": "thousand USD",
-        "evidence": [{**i.model_dump(), "chunk": TABLE} for i in items],
+        "evidence": [{**i.model_dump(), "chunk": table_id} for i in items],
     }
 
 
 def respond(search, question, mode, program=None):
-    if mode == "guided" and question not in EXAMPLES.values():
+    questions = examples(search)
+    if mode == "guided" and question not in questions.values():
         raise ValueError("Choose one of the guided questions")
     if mode == "live" and program is None:
         raise RuntimeError("Live finance answers are disabled")
@@ -96,7 +146,7 @@ def respond(search, question, mode, program=None):
     start = perf_counter()
     if mode == "guided":
         try:
-            response = guided(question, chunks)
+            response = guided(question, chunks, questions)
         except Abstain as exc:
             response = {"status": "abstained", "reason": str(exc)}
     elif mode == "live":

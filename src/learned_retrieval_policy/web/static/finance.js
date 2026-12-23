@@ -105,7 +105,8 @@
       });
     }
     byId("stats").replaceChildren(
-      node("span", data.backend === "numpy_fp32" ? "NumPy · FP32" : "VNNI · INT8 → FP32"),
+      node("span", data.backend === "sample_hash" ? "Hash · NumPy FP32" :
+        data.backend === "numpy_fp32" ? "NumPy · FP32" : "VNNI · INT8 → FP32"),
       node("span", `Encode ${data.encoding_ms.toFixed(2)} ms`),
       node("span", `Search ${data.search_ms.toFixed(2)} ms`));
     if (data.mode === "live") byId("stats").append(node("span", `Generation ${(data.answer_ms/1000).toFixed(2)} s`));

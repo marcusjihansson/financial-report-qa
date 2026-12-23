@@ -33,7 +33,7 @@ class TrainingTests(unittest.TestCase):
         torch.testing.assert_close(adapted, model(example))
 
     def test_temperature_softens_overconfidence_without_changing_actions(self):
-        logits = torch.tensor([[10., 0., 0.], [0., 10., 0.]])
+        logits = torch.tensor([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0]])
         temperature = calibrate(logits, torch.tensor([0, 2]))
         self.assertGreater(temperature, 1)
         torch.testing.assert_close(logits.argmax(1), (logits / temperature).argmax(1))
@@ -48,9 +48,13 @@ class TrainingTests(unittest.TestCase):
             x, y = generate(1024, 45)
             with torch.inference_mode():
                 logits = model.eval()(x)
-            self.assertEqual(int((logits.argmax(1) == y).sum()), report["results"]["lora"]["correct"])
+            self.assertEqual(
+                int((logits.argmax(1) == y).sum()), report["results"]["lora"]["correct"]
+            )
             prediction = predict_scores(checkpoint, x[0].flatten().tolist())
             expected = (logits[0] / report["temperature"]).softmax(0)
-            torch.testing.assert_close(torch.tensor(list(prediction["probabilities"].values())), expected)
+            torch.testing.assert_close(
+                torch.tensor(list(prediction["probabilities"].values())), expected
+            )
             with self.assertRaises(ValueError):
                 predict_scores(checkpoint, [float("nan")] * 6)

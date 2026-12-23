@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ..evidence import native_available
-from ..finance.demo import EXAMPLES
+from ..finance.demo import examples
 from ..policies.registry import DEFAULT_POLICY
 from .reports import reports
 from .traces import comparison, load_replay
@@ -123,7 +123,8 @@ def build_web_router() -> tuple[APIRouter, Callable[[FastAPI], None]]:
             "finance.html",
             {
                 **_base_context(request, "finance"),
-                "examples": EXAMPLES,
+                "examples": examples(runtime.finance),
+                "sample": runtime.finance is not None and runtime.finance.backend == "sample_hash",
                 "finance": runtime.finance,
                 "live": runtime.finance_program is not None,
             },

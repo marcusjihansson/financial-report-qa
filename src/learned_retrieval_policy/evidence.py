@@ -97,9 +97,7 @@ def pack_unit_vectors(doc_vectors: np.ndarray, fact_vectors: np.ndarray) -> np.n
     if facts.ndim != 3 or facts.shape[1] != 2:
         raise ValueError(f"Expected fact_vectors shape (batch, 2, dim), got {facts.shape}")
     if docs.shape[0] != facts.shape[0] or docs.shape[2] != facts.shape[2]:
-        raise ValueError(
-            f"Mismatched batch/dim between docs {docs.shape} and facts {facts.shape}"
-        )
+        raise ValueError(f"Mismatched batch/dim between docs {docs.shape} and facts {facts.shape}")
     if docs.shape[2] == 0:
         raise ValueError("Embedding dimension must be positive")
 

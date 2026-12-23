@@ -3,10 +3,14 @@
 {% block styles %}<link rel="stylesheet" href="/static/finance.css">{% endblock %}
 {% block content %}
 <div id="finance">
-  <div class="eyebrow">Finance &nbsp; / &nbsp; TAT-QA</div>
+  <div class="eyebrow">Finance &nbsp; / &nbsp; {{ "Synthetic example" if sample else "TAT-QA" }}</div>
   <h1>Report explorer</h1>
   {% if finance %}
+  {% if sample %}
+  <p class="intro">Explore six fictional passages with local hash embeddings. Select a figure to inspect its source.</p>
+  {% else %}
   <p class="intro">Search {{ "{:,}".format(finance.passages|length) }} annual report excerpts. Inspect the source behind each figure.</p>
+  {% endif %}
   <form id="ask">
     <div class="switches">
       <label for="mode">Mode</label>
@@ -50,7 +54,7 @@
   {% endif %}
   <footer>
     <span>Excerpts may come from different reports. Check the report, year and units before using an answer.</span>
-    <a href="https://github.com/NExTplusplus/TAT-QA">TAT-QA · Zhu et al. · CC BY 4.0 ↗</a>
+    {% if not sample %}<a href="https://github.com/NExTplusplus/TAT-QA">TAT-QA · Zhu et al. · CC BY 4.0 ↗</a>{% endif %}
   </footer>
 </div>
 {% endblock %}

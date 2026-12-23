@@ -13,10 +13,12 @@ class EvaluationTests(unittest.TestCase):
 
     def test_rejects_different_support_even_with_equal_totals(self):
         with self.assertRaisesRegex(ValueError, "support"):
-            evaluate({
-                "a": [[2, 0, 0], [0, 1, 0], [0, 0, 0]],
-                "b": [[1, 0, 0], [0, 2, 0], [0, 0, 0]],
-            })
+            evaluate(
+                {
+                    "a": [[2, 0, 0], [0, 1, 0], [0, 0, 0]],
+                    "b": [[1, 0, 0], [0, 2, 0], [0, 0, 0]],
+                }
+            )
 
     def test_negative_counts_cannot_cancel_out(self):
         with self.assertRaisesRegex(ValueError, "non-negative"):

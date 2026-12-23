@@ -1,0 +1,56 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  EMBEDDING_BACKEND: hash
+  HF_HUB_OFFLINE: "1"
+  LITELLM_LOCAL_MODEL_COST_MAP: "True"
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: disposable
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: "0.13.13"
+          python-version: "3.11"
+          enable-cache: false
+      - run: uv lock --check
+      - run: uvx ruff@0.17.8 check src tests benchmarks scripts modal_*.py
+      - run: uvx ruff@0.17.8 format --check --line-length 100 src tests benchmarks scripts modal_*.py
+      - run: uv sync --locked --extra train --extra app --extra retrieval --extra native --extra outcomes --extra dspy --extra finetune
+      - run: .venv/bin/python scripts/build_native.py
+      - run: .venv/bin/python -m unittest discover -s tests -v
+        env:
+          LRP_TEST_DATABASE_URL: postgresql://postgres:disposable@127.0.0.1:5432/postgres
+      - run: uv build
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker compose config --quiet
+      - run: docker build --build-arg BUILD_NATIVE=0 -t report-demo .
+      - name: Smoke test without a network or mounted weights
+        run: |
+          docker run --rm --network none -e EMBEDDING_BACKEND -e OMP_NUM_THREADS \
+            -v "$PWD/tests:/app/tests:ro" report-demo \
+            python -m unittest tests.test_operations.OperationsTests.test_public_sample

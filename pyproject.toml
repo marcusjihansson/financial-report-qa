@@ -3,6 +3,7 @@ name = "learned-retrieval-policy"
 version = "0.1.0"
 description = "Financial report QA with cited arithmetic, retrieval benchmarks and policy replay"
 license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
 authors = [
     { name = "marcusjihansson", email = "115076179+marcusjihansson@users.noreply.github.com" }

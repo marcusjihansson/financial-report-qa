@@ -196,7 +196,11 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         try:
-            if root := os.getenv("FINANCE_SEARCH_DIR"):
+            if os.getenv("FINANCE_SAMPLE") == "1":
+                if os.getenv("FINANCE_SEARCH_DIR") or os.getenv("FINANCE_LIVE") == "1":
+                    raise ValueError("FINANCE_SAMPLE requires offline mode without a snapshot")
+                runtime.finance = finance_demo.sample_search()
+            elif root := os.getenv("FINANCE_SEARCH_DIR"):
                 runtime.finance = FinanceSearch.load(
                     Path(root), os.getenv("FINANCE_SEARCH_BACKEND", "auto")
                 )
@@ -255,7 +259,10 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "Finance search is not configured")
         if req.mode == "live" and runtime.finance_program is None:
             raise HTTPException(503, "Live finance answers are disabled")
-        if req.mode == "guided" and req.question not in finance_demo.EXAMPLES.values():
+        if (
+            req.mode == "guided"
+            and req.question not in finance_demo.examples(runtime.finance).values()
+        ):
             raise HTTPException(422, "Choose one of the guided questions")
         return finance_demo.respond(
             runtime.finance, req.question, req.mode, runtime.finance_program

@@ -25,8 +25,10 @@ def main():
         x /= np.linalg.norm(x, axis=2, keepdims=True)
         np.testing.assert_allclose(match(x), numpy_match(x), atol=1e-6)
         reference, native = microseconds(numpy_match, x), microseconds(match, x)
-        print(f"batch={batch:4} NumPy={reference:8.2f} µs  C++={native:8.2f} µs  "
-              f"ratio={reference / native:.2f}x")
+        print(
+            f"batch={batch:4} NumPy={reference:8.2f} µs  C++={native:8.2f} µs  "
+            f"ratio={reference / native:.2f}x"
+        )
 
 
 if __name__ == "__main__":

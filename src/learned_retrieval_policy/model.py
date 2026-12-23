@@ -31,9 +31,7 @@ class Policy(nn.Module):
         states = self.encoder(self.project(scores) + self.position)
         return self.head(states[:, 0])
 
-    def forward_with_attention(
-        self, scores: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward_with_attention(self, scores: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Run the exact same forward pass while returning per-head self-attention weights."""
         x = self.project(scores) + self.position
         enc = self.encoder

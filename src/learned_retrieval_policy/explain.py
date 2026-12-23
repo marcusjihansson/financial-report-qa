@@ -65,7 +65,11 @@ def explain_decision(
     # Minimal single-feature counterfactual flip search on top driver
     top_driver = max(sensitivities, key=lambda item: abs(item["delta_prob"]))
     counterfactual = _find_counterfactual(
-        policy, temperature, features, action_idx, top_driver["doc_rank"] - 1,
+        policy,
+        temperature,
+        features,
+        action_idx,
+        top_driver["doc_rank"] - 1,
         0 if top_driver["fact"] == "A" else 1,
     )
 
@@ -75,7 +79,7 @@ def explain_decision(
     best_rank = int(max(range(3), key=lambda i: doc_mins[i])) + 1
     rationale = (
         f"Policy selected '{action}' ({base_prob:.1%} confidence). "
-        f"Rank-1 decision token attended {[f'R{i+1}:{w:.0%}' for i, w in enumerate(rank1_focus)]}. "
+        f"Rank-1 decision token attended {[f'R{i + 1}:{w:.0%}' for i, w in enumerate(rank1_focus)]}. "
         f"Strongest joint-fact coverage is Rank {best_rank} (min-fact score {doc_mins[best_rank - 1]:.2f}); "
         f"most sensitive input is Rank {top_driver['doc_rank']} Fact {top_driver['fact']} "
         f"(score {top_driver['score']:.2f}, ΔP={top_driver['delta_prob']:+.3f})."
@@ -121,7 +125,11 @@ def _find_counterfactual(
     orig_val = float(features[0, doc_i, fact_i].item())
 
     flips = [
-        (abs(float(grid[i].item()) - orig_val), float(grid[i].item()), ACTIONS[int(preds[i].item())])
+        (
+            abs(float(grid[i].item()) - orig_val),
+            float(grid[i].item()),
+            ACTIONS[int(preds[i].item())],
+        )
         for i in range(len(grid))
         if int(preds[i].item()) != action_idx
     ]

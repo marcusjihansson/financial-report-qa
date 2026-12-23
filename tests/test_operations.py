@@ -47,6 +47,31 @@ class OperationsTests(unittest.IsolatedAsyncioTestCase):
     def client(self, app):
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
+    async def test_public_sample(self):
+        from learned_retrieval_policy.finance.demo import SAMPLE_QUESTIONS
+
+        with patch.dict(
+            os.environ, {"FINANCE_SAMPLE": "1", "FINANCE_LIVE": "0", "FINANCE_SEARCH_DIR": ""}
+        ):
+            app = self.app(EXPENSIVE_RPM="10")
+            async with app.router.lifespan_context(app), self.client(app) as c:
+                self.assertIn("Synthetic example", (await c.get("/finance")).text)
+                for label, expected in (
+                    ("Calculate", "2420"),
+                    ("Look up", "$182"),
+                    ("Missing year", None),
+                ):
+                    response = await c.post(
+                        "/v1/finance/answer",
+                        json={"mode": "guided", "question": SAMPLE_QUESTIONS[label]},
+                    )
+                    result = response.raise_for_status().json()
+                    self.assertEqual(result["backend"], "sample_hash")
+                    self.assertEqual(result.get("answer"), expected)
+                    if not expected:
+                        self.assertEqual(result["reason"], "missing_year")
+                self.assertFalse((await c.get("/health")).json()["finance_live"])
+
     async def test_corpus_and_admission(self):
         app = self.app()
         async with app.router.lifespan_context(app), self.client(app) as c:
