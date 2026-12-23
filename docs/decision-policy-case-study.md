@@ -1,8 +1,8 @@
-# Case study: a learned retrieval decision policy, considered, built, measured, not adopted
+# Why the learned retrieval policy lost to a single search
 
 **Question.** After the first search, should a retrieval-augmented assistant stop and answer, search again, or rerank? A learned policy could save searches when evidence is sufficient and recover answers when it is not.
 
-**Conclusion.** On these pipelines, no: always stopping after the first dense search was the best policy we could find or train. Two independent studies reached the same answer: a private Laya study with rule-derived labels, and a public study with outcome-derived labels and a measured ceiling. The track is closed. The hypothesis was tested and rejected with a sound method, not refuted by a flaw in the method.
+**Decision.** Keep a single dense search. On 300 HotpotQA questions, every adaptive alternative lowered answer F1 by at least 4.7 points. We then measured how often an extra action could have helped and whether a model could recognize those opportunities.
 
 ## Evidence, in order
 

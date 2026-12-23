@@ -63,6 +63,6 @@ The fine-tuned model at 64 dimensions beats the base model at its full 384. Phas
 
 ## Limits
 
-TAT-QA questions were written beside their context; in a pooled corpus most do not say which company they mean, so part of the remaining gap cannot be closed by any retriever. The corpus covers 2,756 report excerpts, not full filings. End-to-end answer quality was not part of this gate; the finance answer path will compare both embedders.
+TAT-QA questions were written beside their context; in a pooled corpus most do not say which company they mean. The corpus covers 2,756 report excerpts. A [separate answer evaluation](../finance/README.md) compared both embedders.
 
 Cost: GPU 77 min for the dev grid plus 3 min for test scoring at the L4 list price, about $1.07. Test-question specificity labels (Gemma, made before scoring): about $0.20.

@@ -33,7 +33,7 @@ correct abstention.
 ## Reproduce
 
 With the snapshot and example checkpoint in place, run from the project
-root in the environment described in the [setup](../../README.md#finance-demo):
+root in the environment described in the [setup](../../REPRODUCING.md#finance-demo):
 
 ```sh
 export FINANCE_SEARCH_DIR="$PWD/runs/native/serve" EMBEDDING_BACKEND=hash

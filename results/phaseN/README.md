@@ -525,7 +525,7 @@ uses the N7 configuration only for its tuned finance snapshot. Ordinary
 playground embeddings have no validated Matryoshka prefix. The general
 vector stores, HotpotQA path and original finance evaluator are unchanged.
 See the [case study](../../docs/native-retrieval-case-study.md) for the
-engineering tradeoffs and the [setup instructions](../../README.md#finance-search)
+engineering tradeoffs and the [setup instructions](../../REPRODUCING.md#finance-search)
 for the endpoint.
 
 Each worker verifies the model weights, corpus order and matrix checksum,

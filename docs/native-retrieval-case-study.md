@@ -75,4 +75,4 @@ The application selects the measured VNNI path only for the tuned finance
 snapshot. Other CPUs use exact NumPy. Query encoding alone took 12.53 ms
 at the median in N1. A user should expect a much smaller improvement in
 total request time than the search ratios suggest. Neither the benchmark
-nor the [search endpoint](../README.md#finance-search) evaluates answer F1.
+nor the [search endpoint](../REPRODUCING.md#finance-search) evaluates answer F1.
