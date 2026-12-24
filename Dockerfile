@@ -16,7 +16,7 @@ COPY scripts ./scripts
 
 ARG WITH_FINANCE=0
 RUN case "$WITH_FINANCE" in 0) extra="" ;; 1) extra="--extra finance --extra dspy" ;; *) exit 2 ;; esac && \
-    uv sync --locked --extra train --extra app --extra retrieval --extra native $extra
+    uv sync --no-cache --locked --extra train --extra app --extra retrieval --extra native $extra
 ARG BUILD_NATIVE=1
 RUN case "$BUILD_NATIVE" in 0) true ;; 1) .venv/bin/python scripts/build_native.py ;; *) exit 2 ;; esac
 

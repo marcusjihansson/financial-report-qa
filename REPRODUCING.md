@@ -1,6 +1,6 @@
 # Reproduction guide
 
-Start with the [offline finance walkthrough](README.md#finance-demo). This reference
+Start with the [trained finance demo](README.md#finance-demo). This reference
 collects the original experiments, setup commands and operating limits. Run commands
 from the repository root. Cloud training and live API calls incur charges.
 
@@ -149,17 +149,44 @@ full-width FP32 similarity scores. It runs locally without an LLM. This optional
 endpoint uses its own immutable snapshot, separate from the editable playground
 corpus. It returns HTTP 503 when `FINANCE_SEARCH_DIR` is unset.
 
-The exact checkpoint is private. A retrained checkpoint can differ at the byte
-level and will fail the service's SHA-256 check. Use the synthetic walkthrough
-for a fresh clone. For the original service, start with the example policy
-checkpoint above and the **trusted [Phase 12b
-seed-0 model](results/phase12b/README.md)** in `runs/finance/tuned-s0/`.
-The weights are not bundled. The preparation command uses the pinned
+The [finance Compose file](compose.finance.yaml) starts a separate local service
+with an in-memory Playground and a persistent `finance-data` volume. The original
+`docker-compose.yml` runs the pgvector Playground independently. Stop the other
+service first or change `APP_PORT`. From the repository root:
+
+```sh
+docker compose -f compose.finance.yaml up --build
+# Stop later, retaining downloads, index and budget history:
+docker compose -f compose.finance.yaml down
+```
+
+For Linux without containers, run the same launcher using [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv sync --locked --python 3.11 --extra train --extra app --extra finance --extra dspy --extra native
+.venv/bin/python scripts/build_native.py  # optional, requires C++17
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false
+# For live generation only, load a trusted .env containing your OpenRouter key:
+# set -a && source .env && set +a
+.venv/bin/python -m learned_retrieval_policy.finance.launch
+```
+
+The launcher creates the separate synthetic policy checkpoint if missing.
+It prepares `runs/finance-demo/serve` once, then loads and verifies it on
+each restart. The bare API still requires explicit `FINANCE_SEARCH_DIR` and
+`FINANCE_LIVE=1` to enable live finance answers. `FINANCE_SAMPLE=1` belongs
+to the synthetic demo only.
+
+The [model manifest](src/learned_retrieval_policy/finance/encoder.json)
+pins the public [Phase 12b seed-0 model](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka)
+and SHA-256 hashes for all inference files. The first preparation downloads
+it anonymously to `runs/finance/tuned-s0/` and verifies the pinned
 [TAT-QA dataset](https://github.com/NExTplusplus/TAT-QA) (Zhu et al., ACL 2021,
-CC BY 4.0), downloading missing files. It copies the local model and exports
+CC BY 4.0). It copies the local model and exports
 only passage IDs and text alongside document vectors. It reuses the N7 matrix
 when its checksum matches, otherwise encoding the corpus locally. Use a fresh
 `--output` directory to rebuild. Keep snapshots private and out of Git.
+For manual preparation with an existing Playground checkpoint:
 
 ```sh
 uv sync --locked --extra train --extra app --extra retrieval --extra finance --extra native
@@ -219,13 +246,23 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 .venv/bin/learned-retrieval-policy serve
 ```
 
+The finance launcher defaults to `FINANCE_LIVE=auto`: a nonempty key enables
+the live option. Set `FINANCE_LIVE=0` to disable it even with a key, or `1`
+to fail startup if the key is missing. The key stays on the server. Container
+administrators can inspect its environment; avoid sharing rendered Compose
+configuration or shell logs. Use a dedicated key with a provider-side limit.
+
 `POST /v1/finance/answer` requires `question` and an explicit `mode` of
 `guided` or `live`. Live mode sends the question and retrieved excerpts to
 OpenRouter. Use non-sensitive inputs and keep the service on localhost:
 the demo has no user authentication. The shared SQLite ledger caps demo
-spend at $5 **per ledger**. Preserve `runs/finance-demo/ledger.sqlite`
-between runs; mount a persistent `/app/runs/finance-demo` directory if
-enabling live calls in containers. The default live setting is off.
+spend at $5 **per ledger**. Set `FINANCE_MAX_USD` to a positive amount up to
+5. Each model call reserves $0.054 before dispatch and settles to the reported
+cost. A smaller remaining balance blocks the call; missing prices retain the
+reservation. Expand **Model calls and spend** after a live submission for
+timings, token counts, reported costs and the cumulative ledger charge.
+Preserve `runs/finance-demo/ledger.sqlite` between runs. Removing the Compose
+volume resets this history. Other research commands use their own budgets.
 
 The [demo checks and limitations](results/finance/demo.md) explain what
 was verified. The input reports can be ambiguous, and matching a cell
@@ -457,6 +494,44 @@ learned-retrieval-policy tatqa baseline       # downloads the pinned data, no AP
 learned-retrieval-policy tatqa specificity    # Gemma labels (OPENROUTER_API_KEY)
 learned-retrieval-policy tatqa transfer
 ```
+
+### Independent finance retraining
+
+Inference requires neither Modal nor retraining. To repeat the selected
+training configuration with your own Modal account, use a fresh clone with
+Python 3.11 and configured Modal credentials. These commands download the
+source data and base model, mine training triplets locally, then launch **one
+paid L4 fit** and a development evaluation. The Modal job receives the triplets
+and dataset splits. The `cloud` extra is only needed for Modal.
+
+```sh
+uv sync --locked --python 3.11 --extra finetune --extra retrieval --extra cloud --extra app --extra train --extra finance --extra dspy
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false
+.venv/bin/python -c "from pathlib import Path; from learned_retrieval_policy.finance import finetune; print(finetune.mine(Path('runs/tatqa'), Path('runs/phase12b/triplets.jsonl')))"
+# Compare the triplet hash to the protocol before starting the paid job.
+.venv/bin/modal run modal_finetune.py --stage reproduce
+```
+
+Compare the triplet hash to the [frozen protocol](src/learned_retrieval_policy/experiments/protocol-12b.json).
+The command downloads the encoder, `weights.sha256`, development scores
+and training metadata to a new `runs/phase12b/reproduce-…` directory.
+Set `RUN` to the printed path. Only use trusted Sentence Transformers exports.
+
+```sh
+RUN=runs/phase12b/reproduce-REPLACE_WITH_RUN_ID
+export FINANCE_MODEL_SHA256="$(cat "$RUN/weights.sha256")"
+export FINANCE_SEARCH_DIR="$RUN/serve"
+.venv/bin/python -m learned_retrieval_policy.finance.search \
+  --model-dir "$RUN/model" --model-sha256 "$FINANCE_MODEL_SHA256" --output "$FINANCE_SEARCH_DIR"
+FINANCE_LIVE=0 .venv/bin/python -m learned_retrieval_policy.finance.launch
+```
+
+This rebuilds all passage vectors. The snapshot records the independent
+checkpoint hashes and training metadata in `provenance.json`. Keep the digest
+exported when serving it. Unset both variables to return to the published
+checkpoint. The original comparison scripts retain their frozen digest checks;
+new models do not inherit published scores. For another compatible export,
+compute the expected digest independently from its trusted `model.safetensors`.
 
 ### Phase 12b: fine-tuning a finance embedder
 

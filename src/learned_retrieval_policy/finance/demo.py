@@ -24,6 +24,16 @@ SAMPLE_QUESTIONS = {
 INSTRUCTIONS_SHA = "8a13b45f71b23600d0f2815da28e03845b1f5325b5d84b3cc0dccc710ea0fec6"
 
 
+def budget():
+    try:
+        cap = float(os.getenv("FINANCE_MAX_USD", "5"))
+    except ValueError:
+        raise ValueError("FINANCE_MAX_USD must be a dollar amount") from None
+    if not 0 < cap <= 5:
+        raise ValueError("FINANCE_MAX_USD must be in (0, 5]")
+    return cap
+
+
 def live_program():
     """Keep live generation independent of the general playground's provider."""
     from ..experiments.spending import MeteredGemma
@@ -36,8 +46,10 @@ def live_program():
         raise ValueError("Unexpected finance planner instructions")
     ledger = Path("runs/finance-demo/ledger.sqlite")
     ledger.parent.mkdir(parents=True, exist_ok=True)
-    meter = MeteredGemma(DSPyProvider(endtoend.TASK_MODEL, timeout=60), ledger, cap=5)
-    return endtoend.apply_instructions(endtoend.build(meter), endtoend.load_instructions(path))
+    meter = MeteredGemma(DSPyProvider(endtoend.TASK_MODEL, timeout=60), ledger, cap=budget())
+    return endtoend.apply_instructions(
+        endtoend.build(meter, trace=True), endtoend.load_instructions(path)
+    )
 
 
 def sample_search():
@@ -161,7 +173,13 @@ def respond(search, question, mode, program=None):
             "dspy_unavailable",
             "spend_cap",
         }:
-            response = {"status": "error", "reason": response["reason"]}
+            response = {
+                "status": "error",
+                "reason": response["reason"],
+                "calls": response.get("calls", []),
+            }
+        ledger = program.shared.meter.ledger
+        response["budget"] = {"cap_usd": ledger.cap, "charged_usd": ledger.total()}
     else:
         raise ValueError("Unknown demo mode")
     return {**result, **response, "mode": mode, "answer_ms": (perf_counter() - start) * 1000}

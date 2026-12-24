@@ -41,12 +41,16 @@ class FinanceSearchTests(unittest.TestCase):
             patch.dict(search.SPEC, spec),
             patch.object(search.tatqa, "load", return_value=(chunks, {"dev": ["private"]})),
             patch.object(search, "encoder", return_value=encoder),
-            patch.object(search.shutil, "copytree", side_effect=lambda _, p: p.mkdir(parents=True)),
+            patch.object(search.artifacts, "download"),
+            patch.object(search.shutil, "copyfile"),
         ):
             root = Path(folder) / "snapshot"
             search.prepare(root)
             encoder.encode.assert_called_once_with(
-                [p["text"] for p in chunks], batch_size=64, normalize_embeddings=True
+                [p["text"] for p in chunks],
+                batch_size=64,
+                normalize_embeddings=True,
+                show_progress_bar=True,
             )
             manifest = json.loads((root / "corpus.json").read_text())
             self.assertEqual(set(manifest), {"passages", "vectors_sha256"})
@@ -155,7 +159,7 @@ class FinanceEndpointTests(unittest.IsolatedAsyncioTestCase):
                             result = await client.post(route, json={"question": "Revenue?"})
                             self.assertEqual(result.status_code, 200)
                             self.assertEqual(len(result.json()["passages"]), 5)
-                        load.assert_called_once_with(root, "numpy")
+                        load.assert_called_once_with(root, "numpy", model_sha256=None)
                     self.assertIsNone(app.state.runtime.finance)
                     env["FINANCE_SEARCH_DIR"] = ""
                     with patch.dict(os.environ, env):

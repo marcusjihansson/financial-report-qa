@@ -77,7 +77,26 @@ def score(model: str, split: str, run_id: str | None = None) -> dict:
 
 @app.local_entrypoint()
 def main(stage: str = "dev", run_id: str = ""):
-    if stage == "dev":
+    if stage == "reproduce":
+        from learned_retrieval_policy.finance import artifacts
+
+        run_id = datetime.now(UTC).strftime("reproduce-%Y%m%dT%H%M%SZ")
+        local = ROOT / "runs/phase12b" / run_id
+        local.mkdir(parents=True)
+        remote = f"phase12b/{run_id}/{config_name(5e-5, True, 0)}"
+        print(f"One L4 fit and dev evaluation: {remote}", flush=True)
+        result = fit.remote(run_id, 5e-5, True, 0)
+        (local / "train.json").write_text(json.dumps(result["train"], indent=2))
+        (local / "dev.json").write_text(json.dumps(result["dev"]))
+        for name in artifacts.PUBLIC["files"]:
+            target = local / "model" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("wb") as stream:
+                volume.read_file_into_fileobj(f"{remote}/model/{name}", stream)
+        digest = artifacts.digest(local / "model" / artifacts.WEIGHTS)
+        (local / "weights.sha256").write_text(digest + "\n")
+        print(f"Independent run: {local}\nWeights SHA-256: {digest}")
+    elif stage == "dev":
         run_id = datetime.now(UTC).strftime("ft-%Y%m%dT%H%M%SZ")
         local = ROOT / "runs/phase12b" / run_id
         local.mkdir(parents=True)
@@ -113,4 +132,4 @@ def main(stage: str = "dev", run_id: str = ""):
         )
         print(f"Test scored for {models}; GPU about ${seconds * USD_PER_GPU_SECOND:.2f}")
     else:
-        raise SystemExit("--stage dev or --stage test")
+        raise SystemExit("--stage reproduce, --stage dev or --stage test")

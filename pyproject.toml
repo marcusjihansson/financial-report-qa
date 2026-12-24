@@ -1,6 +1,6 @@
 [project]
 name = "learned-retrieval-policy"
-version = "0.1.0"
+version = "0.2.0"
 description = "Financial report QA with cited arithmetic, retrieval benchmarks and policy replay"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -16,6 +16,8 @@ learned-retrieval-policy = "learned_retrieval_policy:main"
 
 [project.optional-dependencies]
 finance = [
+    "huggingface-hub>=1,<3",
+    "filelock>=3.15",
     "sentence-transformers>=6.3,<7",
     "torch>=2.6,<3",
 ]

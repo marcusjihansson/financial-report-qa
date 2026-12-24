@@ -12,7 +12,7 @@
 | Hard negatives | base-model top-ranked train chunks, never from the question's own context or containing its answer; below 0.95 × the positive's score, else from base ranks 20–70 |
 | Training | 2 epochs, batch 64 without duplicate texts, lr 5e-5, 10% warmup, bf16, ≈ 7 min per seed on one L4 |
 | Selected on | dev recall@5, mean of 3 seeds, from a grid of lr {2e-5, 5e-5} × {mined, in-batch-only} negatives ([selection](selection.json)) |
-| Weights | Modal Volume `learned-retrieval-policy-runs`, `phase12b/ft-20261218T112437Z/lr5e-05-mined-s{0,1,2}/model`; not committed |
+| Weights | [Public seed 0](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka/tree/af929b1b78bfd9b998adb1f812cadc4bf36a8792) · [independent training workflow](../../REPRODUCING.md#independent-finance-retraining). All three original fits were saved in the training workspace. |
 
 ## Development selection (1,668 dev questions)
 

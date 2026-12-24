@@ -6,17 +6,58 @@ Ask a question about a financial report, inspect the table cells behind the answ
 
 The largest measured improvement came from **fine-tuning retrieval**. With the answer program held fixed, finance answer F1 rose from **27.1% to 40.3%** on 300 TAT-QA questions. The original idea behind this repository, learning when to search again, lost to a single search on HotpotQA.
 
-[Run the demo](#finance-demo) · [Architecture](#architecture) · [Results](#evaluation) · [Reproduction guide](REPRODUCING.md)
+[Run the demo](#finance-demo) · [Hugging Face model](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka) · [Architecture](#architecture) · [Results](#evaluation) · [Reproduction guide](REPRODUCING.md)
 
 ![Synthetic payment report showing a revenue increase of 2,420 thousand dollars and the two highlighted source cells](docs/finance-sample.png)
 
 ## Finance demo
 
-From a fresh clone with [uv](https://docs.astral.sh/uv/) and Python 3.11 on Linux:
+**Search 15,910 financial passages on your CPU.** The trained encoder is public.
+Search and guided calculations require no account. To ask your own questions
+with generated answers, the only credential you need is an OpenRouter key.
 
 ```sh
 git clone https://github.com/marcusjihansson/learned-retrieval-policy.git
 cd learned-retrieval-policy
+docker compose -f compose.finance.yaml up --build
+```
+
+The first launch downloads the [pinned encoder](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka/tree/af929b1b78bfd9b998adb1f812cadc4bf36a8792)
+and TAT-QA, verifies them and builds the index. Allow several minutes for CPU
+encoding. Subsequent launches reuse the local volume. Open
+[Report explorer](http://127.0.0.1:8000/finance), click a citation to inspect
+the cell, try **Missing year**, then switch to **Local search**.
+
+**Optional live answers:** put `OPENROUTER_API_KEY=your-key` in a private `.env`
+at the repository root and restart with the same Compose command. Choose
+**Live answer** and press **Ask live** to send your question and retrieved
+excerpts to Gemma via OpenRouter. The page starts in free guided mode.
+`FINANCE_MAX_USD=1` lowers the default $5 cumulative demo budget to $1.
+Keep the service on localhost and use non-sensitive inputs. See
+[setup without Docker, spend controls and storage](REPRODUCING.md#finance-search).
+
+### Use the model independently
+
+```python
+from sentence_transformers import SentenceTransformer
+
+model = SentenceTransformer(
+    "marcusfridjohansson/bge-small-finance-matryoshka",
+    revision="af929b1b78bfd9b998adb1f812cadc4bf36a8792",
+    device="cpu",
+)
+vectors = model.encode(["What were card revenues?"], normalize_embeddings=True)
+```
+
+Install `sentence-transformers>=6.3,<7`. For the training recipe and a
+separate workflow for your own checkpoint, see [retraining](REPRODUCING.md#independent-finance-retraining).
+
+### Small offline walkthrough
+
+To try the fictional example in the screenshot without downloading the model
+or dataset, run these commands from the clone with [uv](https://docs.astral.sh/uv/):
+
+```sh
 uv sync --locked --python 3.11 --extra train --extra app
 .venv/bin/learned-retrieval-policy train --output runs/example --epochs 1
 FINANCE_SAMPLE=1 EMBEDDING_BACKEND=hash .venv/bin/learned-retrieval-policy serve
@@ -46,7 +87,7 @@ flowchart LR
 
 The **research configuration** uses a PyTorch fine-tune of BGE-small trained on Modal L4 GPUs. C++17 kernels exposed through Cython shortlist 25 passages using INT8 vectors on VNNI CPUs and rescore them in FP32. Other CPUs use exact NumPy search. The optional live path uses GEPA-selected planner instructions and Gemma via OpenRouter.
 
-The [full snapshot](REPRODUCING.md#finance-search) requires the original, digest-checked checkpoint. The repository includes training code and aggregate results. It excludes model weights, raw datasets, caches and credentials. Retraining can produce a different digest. [Live answers](REPRODUCING.md#finance-demo) send questions and passages to an external provider and incur charges.
+The [full snapshot](REPRODUCING.md#finance-search) is built locally from the published checkpoint and original dataset. The Git repository contains training code, checksums and aggregate results. Model weights, raw datasets, caches and credentials stay outside Git.
 
 ## Evaluation
 

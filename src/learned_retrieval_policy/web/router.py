@@ -127,6 +127,10 @@ def build_web_router() -> tuple[APIRouter, Callable[[FastAPI], None]]:
                 "sample": runtime.finance is not None and runtime.finance.backend == "sample_hash",
                 "finance": runtime.finance,
                 "live": runtime.finance_program is not None,
+                "cap": runtime.finance_program.shared.meter.ledger.cap
+                if runtime.finance_program
+                else None,
+                "provenance": getattr(runtime.finance, "provenance", {}),
             },
         )
 

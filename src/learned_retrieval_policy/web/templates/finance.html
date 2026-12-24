@@ -9,9 +9,12 @@
   {% if sample %}
   <p class="intro">Explore six fictional passages with local hash embeddings. Select a figure to inspect its source.</p>
   {% else %}
-  <p class="intro">Search {{ "{:,}".format(finance.passages|length) }} annual report excerpts. Inspect the source behind each figure.</p>
+  <p class="intro">Search {{ "{:,}".format(finance.passages|length) }} annual report excerpts.
+    {% if provenance.revision %}<a href="https://huggingface.co/{{ provenance.repo }}/tree/{{ provenance.revision }}">BGE-small · finance fine-tune ↗</a>
+    {% elif provenance.source %}Independent checkpoint · {{ provenance.files["model.safetensors"][:12] }}{% endif %}
+  </p>
   {% endif %}
-  <form id="ask">
+  <form id="ask" data-cap="{{ cap or '' }}">
     <div class="switches">
       <label for="mode">Mode</label>
       <select id="mode">
@@ -42,14 +45,15 @@
       </section>
     </div>
     <div id="stats"></div>
+    <details id="calls" hidden><summary>Model calls and spend</summary><div id="call-list"></div></details>
   </div>
   {% else %}
   <p class="intro">The finance snapshot is not configured.</p>
   <section class="setup">
     <h2>Set up local retrieval</h2>
-    <p>With the Phase 12b seed-0 model and finance dependencies installed, prepare the snapshot from the project root:</p>
-    <pre>python -m learned_retrieval_policy.finance.search</pre>
-    <p>Set <code>FINANCE_SEARCH_DIR=runs/native/serve</code> and restart the service. Guided examples and search work without an API key.</p>
+    <p>Start the finance application from the project root on a free port:</p>
+    <pre>docker compose -f compose.finance.yaml up --build</pre>
+    <p>The first run downloads the public model and TAT-QA and builds the index. Guided examples and search work without an API key.</p>
   </section>
   {% endif %}
   <footer>

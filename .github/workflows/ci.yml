@@ -48,9 +48,10 @@ jobs:
         with:
           persist-credentials: false
       - run: docker compose config --quiet
-      - run: docker build --build-arg BUILD_NATIVE=0 -t report-demo .
+      - run: docker compose -f compose.finance.yaml config --quiet
+      - run: docker build --build-arg WITH_FINANCE=1 --build-arg BUILD_NATIVE=0 -t report-demo .
       - name: Smoke test without a network or mounted weights
         run: |
           docker run --rm --network none -e EMBEDDING_BACKEND -e OMP_NUM_THREADS \
             -v "$PWD/tests:/app/tests:ro" report-demo \
-            python -m unittest tests.test_operations.OperationsTests.test_public_sample
+            python -m unittest tests.test_operations.OperationsTests.test_public_sample tests.test_finance_release

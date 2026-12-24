@@ -1,0 +1,27 @@
+services:
+  finance:
+    build:
+      context: .
+      args:
+        WITH_FINANCE: "1"
+        BUILD_NATIVE: ${BUILD_NATIVE:-1}
+    command: ["python", "-m", "learned_retrieval_policy.finance.launch", "--host", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    environment:
+      EMBEDDING_BACKEND: hash
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      FINANCE_LIVE: ${FINANCE_LIVE:-auto}
+      FINANCE_MAX_USD: ${FINANCE_MAX_USD:-5}
+      FINANCE_SEARCH_BACKEND: ${FINANCE_SEARCH_BACKEND:-auto}
+      EXPENSIVE_RPM: ${EXPENSIVE_RPM:-30}
+      HF_HOME: /app/runs/hf
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - finance-data:/app/runs
+volumes:
+  finance-data:

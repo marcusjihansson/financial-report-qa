@@ -1,0 +1,15 @@
+{
+  "repo": "marcusfridjohansson/bge-small-finance-matryoshka",
+  "revision": "af929b1b78bfd9b998adb1f812cadc4bf36a8792",
+  "files": [
+    {"sha256": "2e45f224692e198772ee0d5a1b6f2bcaa154f22e5cccfc85861018169940e7c3", "path": "config.json"},
+    {"sha256": "3d02572a0455b832de67fb8e63a54981bc7e8b46e337c95e917bd8122a533bfd", "path": "modules.json"},
+    {"sha256": "8c94bc1b72703a85ca257a931d16907e941b0056e25bee2d772d0c623ad8c418", "path": "config_sentence_transformers.json"},
+    {"sha256": "1abc669193fef51cb822e0449ab0094bc3d2dec748248ab9be3337c05b63129a", "path": "1_Pooling/config.json"},
+    {"sha256": "cdb09dfca347a56aa2d691744e38d5ad3c7cbc2834e7181272b9a15328b82524", "path": "2_Normalize/config.json"},
+    {"sha256": "0a49be6fb0ff228472678d54fc3a7de3538ec3a8c314db5943d38b5fc618dba0", "path": "model.safetensors"},
+    {"sha256": "3084164002c0bca01b0259c5327123803fce32e660a57feb93184ffead186fc8", "path": "sentence_bert_config.json"},
+    {"sha256": "de2a1b8d1aee816739bc3ca0125a473a080bf05311c640f63bc22099527b1c6b", "path": "tokenizer.json"},
+    {"sha256": "649e41f8cf1cb1b67acc193795ccaef07bcaa3c4e0fc7d286ba8255fab79cffa", "path": "tokenizer_config.json"}
+  ]
+}

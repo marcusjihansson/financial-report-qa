@@ -38,6 +38,10 @@ class Ledger:
                 (charge, json.dumps(usage, default=str), failure, attempt),
             )
 
+    def total(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("SELECT coalesce(sum(charge),0) FROM attempts").fetchone()[0]
+
     def stats(self):
         with closing(sqlite3.connect(self.path)) as db:
             rows = db.execute("SELECT program, charge, usage FROM attempts").fetchall()

@@ -202,7 +202,9 @@ def create_app() -> FastAPI:
                 runtime.finance = finance_demo.sample_search()
             elif root := os.getenv("FINANCE_SEARCH_DIR"):
                 runtime.finance = FinanceSearch.load(
-                    Path(root), os.getenv("FINANCE_SEARCH_BACKEND", "auto")
+                    Path(root),
+                    os.getenv("FINANCE_SEARCH_BACKEND", "auto"),
+                    model_sha256=os.getenv("FINANCE_MODEL_SHA256") or None,
                 )
             if os.getenv("FINANCE_LIVE") == "1":
                 if runtime.finance is None:
@@ -270,6 +272,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health():
+        provenance = getattr(runtime.finance, "provenance", {})
         return {
             "status": "ready",
             "model_id": runtime.model_id,
@@ -281,6 +284,7 @@ def create_app() -> FastAPI:
             "native_available": native_available(),
             "finance_search_backend": runtime.finance.backend if runtime.finance else None,
             "finance_live": runtime.finance_program is not None,
+            "finance_encoder": provenance.get("revision") or provenance.get("source"),
             "reasoning_configured": runtime.provider is not None,
             "corpus_read_only": runtime.read_only,
             "expensive_rpm": limits.rpm,

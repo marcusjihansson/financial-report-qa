@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from ..experiments.report import bootstrap
-from . import tatqa
+from . import artifacts, tatqa
 from .answer import BUDGET, OPTIMIZABLE, answer, signatures
 from .finetune import BASE, BASE_REVISION
 from .transfer import subset, tatqa_score
@@ -30,10 +30,10 @@ def _model(arm: str):
     from sentence_transformers import SentenceTransformer
 
     if arm == "tuned":
-        digest = sha256((TUNED / "model.safetensors").read_bytes()).hexdigest()
-        if digest != TUNED_SHA256:
+        if artifacts.PUBLIC["files"][artifacts.WEIGHTS] != TUNED_SHA256:
             raise ValueError("Unexpected fine-tuned weights")
-        model = SentenceTransformer(str(TUNED), device="cpu")
+        artifacts.download(TUNED)
+        model = SentenceTransformer(str(TUNED), device="cpu", local_files_only=True)
     else:
         model = SentenceTransformer(BASE, revision=BASE_REVISION, device="cpu")
     model.max_seq_length = 512
@@ -68,7 +68,7 @@ def retrieve(data: Path, arm: str, queries: list[dict], cache: Path) -> dict[str
     return out
 
 
-def build(meter, cache: bool = False):
+def build(meter, cache: bool = False, *, trace: bool = False):
     """DSPy module: plan and answer predictors are optimizable; the verifier is frozen."""
     import dspy
 
@@ -112,9 +112,12 @@ def build(meter, cache: bool = False):
             )
             try:
                 out = answer(session, question, chunks)
-                return dspy.Prediction(status="answered", reason="stop", **out)
+                result = {"status": "answered", "reason": "stop", **out}
             except Abstain as exc:
-                return dspy.Prediction(status="abstained", answer="", reason=str(exc))
+                result = {"status": "abstained", "answer": "", "reason": str(exc)}
+            if trace:
+                result["calls"] = session.calls
+            return dspy.Prediction(**result)
 
     return FinanceProgram()
 

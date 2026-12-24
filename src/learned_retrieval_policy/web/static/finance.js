@@ -12,7 +12,7 @@
   const modes = {
     guided: ["Run example", "Local retrieval with hand-selected cell rules and checked arithmetic. No external calls."],
     search: ["Find passages", "Ask your own question. Search runs locally and returns five passages without generating an answer."],
-    live: ["Ask live", "Sends your question and retrieved excerpts to Gemma via OpenRouter. Paid requests use the shared $5 budget. Do not enter sensitive information."],
+    live: ["Ask live", `Sends your question and retrieved excerpts to Gemma via OpenRouter. Paid requests use the shared $${form.dataset.cap} budget. Do not enter sensitive information.`],
   };
   const reasons = {
     missing_year: "The retrieved reconciliation has no column for the requested year.",
@@ -110,6 +110,14 @@
       node("span", `Encode ${data.encoding_ms.toFixed(2)} ms`),
       node("span", `Search ${data.search_ms.toFixed(2)} ms`));
     if (data.mode === "live") byId("stats").append(node("span", `Generation ${(data.answer_ms/1000).toFixed(2)} s`));
+    byId("calls").hidden = !data.budget;
+    if (data.budget) {
+      const {cap_usd, charged_usd} = data.budget;
+      byId("call-list").replaceChildren(
+        node("p", `$${charged_usd.toFixed(6)} of $${cap_usd} used across this installation, including outstanding reservations.`),
+        ...(data.calls || []).map(c => node("p", `${c.program} · ${c.duration_ms} ms · ${c.total_tokens ?? "—"} tokens · ${c.cost == null ? "cost unavailable" : "$" + c.cost.toFixed(7)}`))
+      );
+    }
     output.hidden = false;
   }
 
