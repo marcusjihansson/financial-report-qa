@@ -6,7 +6,7 @@ Ask a question about a financial report, inspect the table cells behind the answ
 
 The largest measured improvement came from **fine-tuning retrieval**. With the answer program held fixed, finance answer F1 rose from **27.1% to 40.3%** on 300 TAT-QA questions. The original idea behind this repository, learning when to search again, lost to a single search on HotpotQA.
 
-[Run the demo](#finance-demo) · [Hugging Face model](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka) · [Architecture](#architecture) · [Results](#evaluation) · [Reproduction guide](REPRODUCING.md)
+[Two-minute walkthrough](docs/finance-qa.md) · [Run the demo](#finance-demo) · [Hugging Face model](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka) · [Architecture](#architecture) · [Results](#evaluation) · [Reproduction guide](REPRODUCING.md)
 
 ![Synthetic payment report showing a revenue increase of 2,420 thousand dollars and the two highlighted source cells](docs/finance-sample.png)
 
@@ -23,8 +23,9 @@ docker compose -f compose.finance.yaml up --build
 ```
 
 The first launch downloads the [pinned encoder](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka/tree/af929b1b78bfd9b998adb1f812cadc4bf36a8792)
-and TAT-QA, verifies them and builds the index. Allow several minutes for CPU
-encoding. Subsequent launches reuse the local volume. Open
+and TAT-QA, verifies them and builds the index. [First-run preparation](https://github.com/marcusjihansson/learned-retrieval-policy/releases/tag/v0.2.0)
+took about 23 minutes with two CPU threads on a Ryzen AI 9 365, excluding the build.
+Subsequent launches reuse the local volume. Open
 [Report explorer](http://127.0.0.1:8000/finance), click a citation to inspect
 the cell, try **Missing year**, then switch to **Local search**.
 

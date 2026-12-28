@@ -4,7 +4,7 @@ The first [development benchmark](../results/phase12a/README.md) exposed a pract
 
 ## Constructing the training examples
 
-The [training pipeline](../src/learned_retrieval_policy/finance/finetune.py) creates 17,643 question–passage pairs from TAT-QA train. For each positive it mines a plausible alternative from the base encoder's ranked training passages. It excludes the question's own context and passages containing the answer. A similarity cutoff reduces the chance of treating an equivalent passage as a negative.
+The [training pipeline](../src/learned_retrieval_policy/finance/finetune.py) creates 17,643 question–passage pairs from TAT-QA train. For each positive it mines a plausible alternative from the base encoder's ranked training passages. It always excludes the question's own context. The first pass also excludes duplicate positives and passages containing answer strings of at least four characters, except four-digit years. A similarity cutoff reduces the chance of treating an equivalent passage as a negative. If no candidate qualifies, the miner tries lower ranks and relaxes these filters.
 
 The model starts from BGE-small. A multiple-negatives ranking objective trains at widths 384, 256, 128 and 64 through Matryoshka loss. This gives a CPU search implementation the option of scanning short prefixes before rescoring candidates at full width.
 
