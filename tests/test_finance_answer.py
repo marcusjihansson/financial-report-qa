@@ -101,6 +101,11 @@ class FinanceAnswerTests(unittest.TestCase):
         with self.assertRaisesRegex(Abstain, "answer_not_in_evidence"):
             fa.check_answer("span", {"answer": "Africa"}, quote)
         self.assertEqual(fa.check_answer("count", {"answer": "2"}, quote)[0], "2")
+        self.assertEqual(fa.check_answer("count", {"answer": "0"}, quote)[0], "0")
+        self.assertEqual(fa.check_answer("count", {"answer": "1,200"}, quote)[0], "1,200")
+        for bad_count in ("banana", "-1", "2.5", "2%", "2 items"):
+            with self.assertRaisesRegex(Abstain, "invalid_answer"):
+                fa.check_answer("count", {"answer": bad_count}, quote)
         # A year answer is grounded by the cited cell's header row.
         year = fa.check_evidence([cell(1, 2, "$1,496.5")], CHUNKS, ["r"])
         self.assertEqual(fa.check_answer("span", {"answer": "2019"}, year, CHUNKS)[0], "2019")

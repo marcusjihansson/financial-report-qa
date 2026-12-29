@@ -215,6 +215,7 @@ def _normalize(text: str) -> str:
 
 
 NUMBER_TOKEN = re.compile(r"\(?-?\d[\d,]*\.?\d*\)?%?")
+COUNT_ANSWER = re.compile(r"\d(?:[\d,]*\d)?")
 
 
 def number_in(text: str) -> float | None:
@@ -257,7 +258,10 @@ def check_answer(
         raise Abstain("missing_answer")
     if len(answer) > 300:
         raise Abstain("invalid_answer")
-    if kind != "count":
+    if kind == "count":
+        if not COUNT_ANSWER.fullmatch(answer.strip()):
+            raise Abstain("invalid_answer")
+    else:
         context = [i.text for i in items]
         for item in items:
             if chunks and item.row is not None:

@@ -22,23 +22,38 @@ from ..experiments.metrics import score
 from ..experiments.report import bootstrap
 from . import tatqa
 
-NUMBER = re.compile(r"\(?-?\$?\s*\d[\d,]*\.?\d*\s*%?\)?")
+SCALE_WORD = re.compile(r"\s*(?:millions?|billions?|thousands?|percent)\b", re.IGNORECASE)
+UNSIGNED_NUMBER = re.compile(r"\d(?:[\d,]*\d)?(?:\.\d+)?|\.\d+")
 
 
 def to_number(text: str) -> float | None:
     """'$(1,234.5)' -> -1234.5, '12%' -> 12.0; None when the text is not a single number."""
-    text = text.strip().rstrip(".")
-    for word in ("million", "billion", "thousand", "percent"):
-        text = re.sub(rf"\s*{word}\b", "", text, flags=re.IGNORECASE)
-    if not NUMBER.fullmatch(text):
+    text = SCALE_WORD.sub("", text.strip().rstrip(".")).strip()
+    if not text:
         return None
-    negative = text.startswith("(") or "-" in text
-    digits = re.sub(r"[^\d.]", "", text)
+    has_currency = text[0] in "$€£¥"
+    if has_currency:
+        text = text[1:].strip()
+    has_percent = text.endswith("%")
+    if has_percent:
+        text = text[:-1].strip()
+    if text.startswith("(") and text.endswith(")"):
+        negative, text = True, text[1:-1].strip()
+        if not has_percent and text.endswith("%"):
+            text = text[:-1].strip()
+    elif text.startswith("-"):
+        negative, text = True, text[1:].strip()
+    else:
+        negative = False
+    if not has_currency and text[:1] in "$€£¥":
+        text = text[1:].strip()
+    if not UNSIGNED_NUMBER.fullmatch(text):
+        return None
     try:
-        value = float(digits)
+        value = float(text.replace(",", ""))
     except ValueError:
         return None
-    return -value if negative else value
+    return -value if negative and value else value
 
 
 def tatqa_score(prediction: str, answer) -> tuple[int, float]:

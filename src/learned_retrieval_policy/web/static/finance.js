@@ -3,6 +3,16 @@
   const form = byId("ask"), mode = byId("mode"), question = byId("question");
   const examples = [...document.querySelectorAll(".example")];
   const output = byId("output"), progress = byId("progress");
+  const space = text => text.trim().replace(/\s+/g, " ");
+  function findQuote(haystack, needle) {
+    const direct = haystack.indexOf(needle);
+    if (direct !== -1) return [direct, needle.length];
+    const tokens = space(needle).split(" ").filter(Boolean);
+    if (!tokens.length) return [-1, 0];
+    const escaped = tokens.map(token => token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const match = new RegExp(escaped.join("\\s+")).exec(haystack);
+    return match ? [match.index, match[0].length] : [-1, 0];
+  }
   const node = (tag, text, cls) => {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -42,7 +52,7 @@
           for (const cell of line.split(" | ")) {
             const td = tr.insertCell();
             td.textContent = cell;
-            const matches = e => e.row === r + 1 && e.text.trim() === cell.trim();
+            const matches = e => e.row === r + 1 && space(e.text) === space(cell);
             if (cited.some(matches)) td.className = "cited";
             if (target && matches(target)) td.classList.add("selected");
           }
@@ -52,11 +62,17 @@
       } else {
         const paragraph = document.createElement("p");
         let start = 0;
-        const ranges = cited.map(e => [hit.text.indexOf(e.text), e.text]).sort((a,b) => a[0]-b[0]);
-        for (const [offset, quote] of ranges) {
+        const ranges = cited
+          .map(e => [e, ...findQuote(hit.text, e.text)])
+          .filter(([, offset]) => offset >= 0)
+          .sort((a, b) => a[1] - b[1]);
+        for (const [entry, offset, length] of ranges) {
           if (offset < start) continue;
-          paragraph.append(hit.text.slice(start, offset), node("mark", quote, target?.text === quote ? "selected" : ""));
-          start = offset + quote.length;
+          paragraph.append(
+            hit.text.slice(start, offset),
+            node("mark", hit.text.slice(offset, offset + length), target === entry ? "selected" : "")
+          );
+          start = offset + length;
         }
         paragraph.append(hit.text.slice(start));
         source.append(paragraph);

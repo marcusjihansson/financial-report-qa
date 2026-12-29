@@ -77,10 +77,25 @@ class FinanceTests(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("numpy"), "Requires numpy")
     def test_tatqa_scoring_and_subset(self):
-        from learned_retrieval_policy.finance.transfer import subset, tatqa_score
+        from learned_retrieval_policy.finance.transfer import (
+            subset,
+            tatqa_score,
+            to_number,
+        )
 
+        self.assertEqual(to_number("$(1,234.5)"), -1234.5)
+        self.assertEqual(to_number("($1,234.5)"), -1234.5)
+        self.assertEqual(to_number("$-100"), -100.0)
+        self.assertEqual(to_number("-$100"), -100.0)
+        self.assertEqual(to_number("€1,200"), 1200.0)
+        self.assertEqual(to_number("(12%)"), -12.0)
+        self.assertEqual(to_number("1,200 thousands"), 1200.0)
+        self.assertEqual(to_number("1.5 millions"), 1.5)
+        for bad in ("(100", "100)", "$($100)", "12%%", "(-100)", "1,027 employees"):
+            self.assertIsNone(to_number(bad))
         self.assertEqual(tatqa_score("1496.5", ["$1,496.5"]), (1, 1.0))
         self.assertEqual(tatqa_score("-2088", ["(2,088)"]), (1, 1.0))
+        self.assertEqual(tatqa_score("-1234.5", ["$(1,234.5)"]), (1, 1.0))
         self.assertEqual(tatqa_score("-4049.06%", "-4049.06"), (1, 1.0))
         self.assertEqual(tatqa_score("2018", ["2019"]), (0, 0.0))
         self.assertEqual(tatqa_score("", ["2019"]), (0, 0.0))
