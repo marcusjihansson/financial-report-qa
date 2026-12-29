@@ -96,12 +96,12 @@ class BenchmarkRequest(BaseModel):
 
 @dataclass
 class AppRuntime:
-    checkpoint: Path
+    checkpoint: Path | None
     model_id: str
     store: VectorStore
     embedder: Embedder
     calibrator_path: Path
-    pipeline: RetrievalPipeline
+    pipeline: RetrievalPipeline | None
     provider: Provider | None
     read_only: bool = False
     finance: FinanceSearch | None = None
@@ -164,23 +164,42 @@ def _collect_experiments(store: VectorStore) -> dict[str, Any]:
 
 
 def create_app() -> FastAPI:
-    checkpoint = Path(os.getenv("POLICY_CHECKPOINT", "runs/example/policy.pt"))
-    policy, temperature = load_policy(checkpoint)
-    checkpoint_digest = sha256(checkpoint.read_bytes()).hexdigest()
-    model_id = "synthetic-v1:" + checkpoint_digest[:16]
+    checkpoint_env = os.getenv("POLICY_CHECKPOINT")
+    checkpoint_path = Path(checkpoint_env) if checkpoint_env else Path("runs/example/policy.pt")
+    finance_mode = os.getenv("FINANCE_SAMPLE") == "1" or bool(os.getenv("FINANCE_SEARCH_DIR"))
 
     embedder = create_embedder()
     cal_path = Path(os.getenv("CALIBRATOR_PATH", "runs/calibration/calibrator.json"))
-    calibrator, status, validation_report = _load_or_init_calibrator(cal_path, checkpoint, embedder)
     store = create_store(dim=embedder.dim, model_name=embedder.model_name)
-    registry = build_registry(TransformerPolicy(policy, temperature, model_id), checkpoint_digest)
-    pipeline = RetrievalPipeline(
-        registry=registry,
-        store=store,
-        embedder=embedder,
-        calibrator=calibrator,
-        calibration_status=status,
-    )
+
+    checkpoint: Path | None
+    checkpoint_digest: str | None
+    pipeline: RetrievalPipeline | None
+    if checkpoint_path.is_file() or not finance_mode:
+        checkpoint = checkpoint_path
+        policy, temperature = load_policy(checkpoint)
+        checkpoint_digest = sha256(checkpoint.read_bytes()).hexdigest()
+        model_id = "synthetic-v1:" + checkpoint_digest[:16]
+        calibrator, status, validation_report = _load_or_init_calibrator(
+            cal_path, checkpoint, embedder
+        )
+        registry = build_registry(
+            TransformerPolicy(policy, temperature, model_id), checkpoint_digest
+        )
+        pipeline = RetrievalPipeline(
+            registry=registry,
+            store=store,
+            embedder=embedder,
+            calibrator=calibrator,
+            calibration_status=status,
+        )
+    else:
+        checkpoint = None
+        checkpoint_digest = None
+        model_id = "finance-only"
+        validation_report = None
+        pipeline = None
+
     runtime = AppRuntime(
         checkpoint=checkpoint,
         model_id=model_id,
@@ -192,6 +211,11 @@ def create_app() -> FastAPI:
         read_only=os.getenv("CORPUS_READ_ONLY") == "1",
         validation_report=validation_report,
     )
+
+    def require_pipeline() -> RetrievalPipeline:
+        if runtime.pipeline is None:
+            raise HTTPException(503, "Decision policy checkpoint is not configured")
+        return runtime.pipeline
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -211,7 +235,8 @@ def create_app() -> FastAPI:
                     raise ValueError("FINANCE_LIVE=1 requires FINANCE_SEARCH_DIR")
                 runtime.finance_program = finance_demo.live_program()
             if (
-                not runtime.read_only
+                runtime.pipeline is not None
+                and not runtime.read_only
                 and os.getenv("SEED_CORPUS_ON_START", "1") == "1"
                 and runtime.store.count_documents() == 0
             ):
@@ -242,8 +267,9 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/answer", dependencies=limited)
     def answer(req: AnswerRequest, request: Request) -> dict[str, Any]:
+        active_pipeline = require_pipeline()
         try:
-            return AnswerRun(req, pipeline, runtime.provider, encoder).run(
+            return AnswerRun(req, active_pipeline, runtime.provider, encoder).run(
                 request_id=request.state.request_id, shadow=True
             )
         except ValueError as exc:
@@ -280,7 +306,10 @@ def create_app() -> FastAPI:
             "documents": runtime.store.count_documents(),
             "embedding_model": runtime.embedder.model_name,
             "embedding_dim": runtime.embedder.dim,
-            "calibration_status": runtime.pipeline.calibration[1],
+            "policy_configured": runtime.pipeline is not None,
+            "calibration_status": (
+                runtime.pipeline.calibration[1] if runtime.pipeline is not None else "unconfigured"
+            ),
             "native_available": native_available(),
             "finance_search_backend": runtime.finance.backend if runtime.finance else None,
             "finance_live": runtime.finance_program is not None,
@@ -292,16 +321,23 @@ def create_app() -> FastAPI:
 
     @app.get("/v1/policies")
     def list_policies() -> dict[str, Any]:
+        if runtime.pipeline is None:
+            return {
+                "default": DEFAULT_POLICY,
+                "calibration_status": "unconfigured",
+                "policies": [],
+            }
         return {
             "default": DEFAULT_POLICY,
-            "calibration_status": pipeline.calibration[1],
-            "policies": registry.describe(),
+            "calibration_status": runtime.pipeline.calibration[1],
+            "policies": runtime.pipeline.registry.describe(),
         }
 
     def manual_decision(evidence: Evidence, *, explain: bool) -> PolicyDecision:
+        active_pipeline = require_pipeline()
         state = DecisionContext(raw_scores=evidence.documents, policy_scores=evidence.documents)
         try:
-            return registry.decide(evidence.policy_id, state, explain=explain)
+            return active_pipeline.registry.decide(evidence.policy_id, state, explain=explain)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
@@ -342,11 +378,12 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/retrieve-and-decide", dependencies=limited)
     def retrieve_and_decide(req: RetrieveRequest) -> dict[str, Any]:
+        active_pipeline = require_pipeline()
         session = Session(runtime.provider)
         try:
-            registry.active(req.policy_id)
+            active_pipeline.registry.active(req.policy_id)
             facets = plan(session, req.query, req.fact_a, req.fact_b)
-            result = runtime.pipeline.retrieve_and_decide(
+            result = active_pipeline.retrieve_and_decide(
                 query=req.query,
                 fact_a=facets[0],
                 fact_b=facets[1],
@@ -399,8 +436,9 @@ def create_app() -> FastAPI:
     def create_document(payload: DocumentCreate) -> dict[str, Any]:
         if runtime.read_only:
             raise HTTPException(403, "Corpus is read-only")
+        active_pipeline = require_pipeline()
         try:
-            ids = runtime.pipeline.ingest_document(
+            ids = active_pipeline.ingest_document(
                 payload.title, payload.content, source=payload.source
             )
             return {"inserted_ids": ids, "chunks": len(ids)}
@@ -420,7 +458,11 @@ def create_app() -> FastAPI:
         if runtime.validation_report is None:
             return {
                 "status": "not_run",
-                "calibration_status": runtime.pipeline.calibration[1],
+                "calibration_status": (
+                    runtime.pipeline.calibration[1]
+                    if runtime.pipeline is not None
+                    else "unconfigured"
+                ),
                 "report": None,
             }
         return {
@@ -431,9 +473,11 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/validation/run", dependencies=limited)
     def trigger_validation() -> dict[str, Any]:
+        active_pipeline = require_pipeline()
+        assert runtime.checkpoint is not None
         try:
             with FileLock(str(runtime.calibrator_path) + ".lock", timeout=0):
-                if sha256(checkpoint.read_bytes()).hexdigest() != checkpoint_digest:
+                if sha256(runtime.checkpoint.read_bytes()).hexdigest() != checkpoint_digest:
                     raise HTTPException(409, "Checkpoint changed; restart the application")
                 report = run_score_validation(
                     runtime.checkpoint,
@@ -441,7 +485,7 @@ def create_app() -> FastAPI:
                     calibrator_path=runtime.calibrator_path,
                     store=runtime.store,
                 )
-                runtime.pipeline.calibration = (
+                active_pipeline.calibration = (
                     ScoreCalibratorBundle.from_dict(report["calibrator"]),
                     "fitted",
                 )

@@ -3,7 +3,7 @@ from dataclasses import dataclass, field, replace
 from time import monotonic, perf_counter
 from typing import Any, Protocol
 
-from ..deadline import bounded
+from ..deadline import PoolSaturatedError, bounded_io
 
 
 class Abstain(Exception):
@@ -15,6 +15,8 @@ def failure_reason(exc: BaseException) -> str:
     error = exc
     while error.__cause__ is not None:
         error = error.__cause__
+    if isinstance(exc, PoolSaturatedError) or isinstance(error, PoolSaturatedError):
+        return "provider_overloaded"
     names = {type(e).__name__.lower() for e in (exc, error)}
     if isinstance(error, TimeoutError) or any("timeout" in n for n in names):
         return "provider_timeout"
@@ -138,7 +140,7 @@ class Session:
                             provider.max_tokens, self.remaining_tokens or provider.max_tokens
                         ),
                     )
-                output, usage = bounded(self.deadline, provider.predict, program, **inputs)
+                output, usage = bounded_io(self.deadline, provider.predict, program, **inputs)
             for key in (
                 "prompt_tokens",
                 "completion_tokens",

@@ -14,36 +14,47 @@ class Ledger:
     """SQLite spend ledger. Each attempt reserves an upper bound before dispatch; the
     reported cost replaces it afterwards, unpriced attempts keep the reservation."""
 
-    def __init__(self, path, cap):
+    def __init__(self, path, cap, *, busy_timeout_ms: int = 5000):
         if not 0 < cap <= 12:
             raise ValueError("Per-phase cap must be in (0, 12] USD")
         self.path, self.cap = path, cap
-        with closing(sqlite3.connect(path)) as db:
+        self._busy_timeout_ms = busy_timeout_ms
+        with closing(self._connect()) as db:
+            if str(self.path) != ":memory:":
+                db.execute("PRAGMA journal_mode = WAL")
             db.execute("CREATE TABLE IF NOT EXISTS attempts (program, charge REAL, usage, failure)")
 
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=self._busy_timeout_ms / 1000)
+        db.execute(f"PRAGMA busy_timeout = {int(self._busy_timeout_ms)}")
+        return db
+
     def reserve(self, program, amount):
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            spent = db.execute("SELECT coalesce(sum(charge),0) FROM attempts").fetchone()[0]
-            if spent + amount > self.cap:
-                raise Abstain("spend_cap")
-            return db.execute(
-                "INSERT INTO attempts VALUES (?, ?, NULL, 'pending')", (program, amount)
-            ).lastrowid
+        try:
+            with closing(self._connect()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                spent = db.execute("SELECT coalesce(sum(charge),0) FROM attempts").fetchone()[0]
+                if spent + amount > self.cap:
+                    raise Abstain("spend_cap")
+                return db.execute(
+                    "INSERT INTO attempts VALUES (?, ?, NULL, 'pending')", (program, amount)
+                ).lastrowid
+        except sqlite3.OperationalError as exc:
+            raise Abstain("ledger_busy") from exc
 
     def settle(self, attempt, charge, usage, failure):
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(self._connect()) as db, db:
             db.execute(
                 "UPDATE attempts SET charge=?, usage=?, failure=? WHERE rowid=?",
                 (charge, json.dumps(usage, default=str), failure, attempt),
             )
 
     def total(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(self._connect()) as db:
             return db.execute("SELECT coalesce(sum(charge),0) FROM attempts").fetchone()[0]
 
     def stats(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(self._connect()) as db:
             rows = db.execute("SELECT program, charge, usage FROM attempts").fetchall()
         costs = [json.loads(u or "{}").get("cost") for _, _, u in rows]
         return {

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from threading import Lock
 from typing import Protocol
 
 import numpy as np
@@ -76,13 +77,16 @@ class FastEmbedder:
             raise ValueError(f"Unknown FastEmbed model: {model_name}")
         self.model_name = model_name
         self.dim = int(supported[model_name])
+        self._lock = Lock()
         self._model = None
 
     def _get_model(self):
         if self._model is None:
-            from fastembed import TextEmbedding
+            with self._lock:
+                if self._model is None:
+                    from fastembed import TextEmbedding
 
-            self._model = TextEmbedding(model_name=self.model_name)
+                    self._model = TextEmbedding(model_name=self.model_name)
         return self._model
 
     def embed_documents(self, texts: list[str]) -> np.ndarray:

@@ -169,6 +169,9 @@ def respond(search, question, mode, program=None):
         elif response.get("reason") in {
             "provider_error",
             "provider_timeout",
+            "provider_overloaded",
+            "timeout",
+            "ledger_busy",
             "usage_unavailable",
             "dspy_unavailable",
             "spend_cap",

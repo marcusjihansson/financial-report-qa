@@ -171,7 +171,8 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 TOKENIZERS_PAR
 .venv/bin/python -m learned_retrieval_policy.finance.launch
 ```
 
-The launcher creates the separate synthetic policy checkpoint if missing.
+The launcher starts in finance-only mode without training a synthetic policy
+checkpoint; train one separately if you also want the Playground.
 It prepares `runs/finance-demo/serve` once, then loads and verifies it on
 each restart. The bare API still requires explicit `FINANCE_SEARCH_DIR` and
 `FINANCE_LIVE=1` to enable live finance answers. `FINANCE_SAMPLE=1` belongs
@@ -325,7 +326,7 @@ curl -s http://127.0.0.1:8000/v1/answer \
 
 `fact_a` and `fact_b` are optional overrides. The example shows the default budget. Each policy call sees the top three of up to ten unique chunks, using Platt mapping when fitted. `retrieve` reformulates around the weaker first-passage facet, promotes the highest new hit, and fills the remaining slots by reciprocal-rank fusion. `rerank` reorders the retained pool. Both actions require another policy call. The loop abstains on repeated queries or top threes, no new evidence, insufficient passages or exhausted budgets.
 
-Only `stop` permits generation, and **both claims must be supported by the final first passage**. This follows the synthetic training contract; complementary evidence split across passages is insufficient. Without a provider, manual facets still allow policy inspection, but requests needing generation or reformulation abstain. Check `termination_reason`, `steps`, `citations` and `usage` in the response.
+Only `stop` permits generation. Since Phase 7b, the default `context="top_k"` passes the final top three passages to the generator; set `"context": "rank_one"` for the stricter Phase 4 single-passage ablation where both claims must be supported by rank one. Without a provider, manual facets still allow policy inspection, but requests needing generation or reformulation abstain. Check `termination_reason`, `steps`, `citations` and `usage` in the response.
 
 `controller.py`, `actions.py` and `deadline.py` bound the work. Provider calls share a completion-token cap; input tokens are reported separately. The deadline limits waiting for retrieval, inference and generation. Already running native or remote calls can finish after timeout. `store.py` writes the request and ordered steps together after the loop, without the question, passage text, quotes or answer. PostgreSQL applies `sql/answer_traces.sql` from the package on startup.
 

@@ -76,7 +76,11 @@ def build_web_router() -> tuple[APIRouter, Callable[[FastAPI], None]]:
             {
                 **_base_context(request, "reports"),
                 "cards": reports(runtime),
-                "calibration": runtime.pipeline.calibration[1],
+                "calibration": (
+                    runtime.pipeline.calibration[1]
+                    if runtime.pipeline is not None
+                    else "unconfigured"
+                ),
             },
         )
 
@@ -108,11 +112,13 @@ def build_web_router() -> tuple[APIRouter, Callable[[FastAPI], None]]:
 
     @router.get("/", response_class=HTMLResponse)
     def playground_page(request: Request):
+        runtime = request.app.state.runtime
         ctx = _base_context(request, "playground")
         ctx["presets"] = PRESET_QUERIES
-        ctx["policies"] = request.app.state.runtime.pipeline.registry.describe()
+        ctx["policies"] = runtime.pipeline.registry.describe() if runtime.pipeline else []
+        ctx["policy_configured"] = runtime.pipeline is not None
         ctx["default_policy"] = DEFAULT_POLICY
-        ctx["reasoning"] = request.app.state.runtime.provider is not None
+        ctx["reasoning"] = runtime.provider is not None
         return TEMPLATES.TemplateResponse(request, "playground.html", ctx)
 
     @router.get("/finance", response_class=HTMLResponse)

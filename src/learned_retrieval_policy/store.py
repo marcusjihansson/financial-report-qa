@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.resources import files
+from itertools import islice
+from threading import RLock
 from typing import Any, Protocol
 
 import numpy as np
@@ -100,16 +103,30 @@ class VectorStore(Protocol):
 
 
 class InMemoryVectorStore:
-    """Zero-dependency NumPy vector store for offline tests and local dev without Postgres."""
+    """Thread-safe, bounded NumPy vector store for offline tests and local dev without Postgres."""
 
     store_kind = "in-memory"
+    DEFAULT_MAX_DECISIONS = 1000
+    DEFAULT_MAX_ANSWERS = 500
 
-    def __init__(self, dim: int = 384, model_name: str = "unknown") -> None:
+    def __init__(
+        self,
+        dim: int = 384,
+        model_name: str = "unknown",
+        *,
+        max_decisions: int = DEFAULT_MAX_DECISIONS,
+        max_answers: int = DEFAULT_MAX_ANSWERS,
+    ) -> None:
+        if max_decisions < 1 or max_answers < 1:
+            raise ValueError("Telemetry limits must be positive")
         self.dim = dim
         self.model_name = model_name
+        self._lock = RLock()
         self._next_doc_id = 1
+        self._next_decision_id = 1
+        self._max_answers = max_answers
         self._docs: list[dict[str, Any]] = []
-        self._decisions: list[dict[str, Any]] = []
+        self._decisions: deque[dict[str, Any]] = deque(maxlen=max_decisions)
         self._answers: dict[str, dict] = {}
         self._experiments: dict[str, dict[str, Any]] = {}
 
@@ -120,55 +137,61 @@ class InMemoryVectorStore:
         return None
 
     def count_documents(self) -> int:
-        return len(self._docs)
+        with self._lock:
+            return len(self._docs)
 
     def upsert_documents(self, docs: list[DocumentInput], embeddings: np.ndarray) -> list[int]:
         ids: list[int] = []
         embeddings = _vectors(embeddings, len(docs), self.dim)
         now = datetime.now(UTC).isoformat()
-        for doc, emb in zip(docs, embeddings):
-            vec = np.asarray(emb, dtype=np.float32)
-            existing = None
-            if doc.external_id is not None:
-                for row in self._docs:
-                    if row["external_id"] == doc.external_id:
-                        existing = row
-                        break
-            if existing is not None:
-                existing["title"] = doc.title
-                existing["content"] = doc.content
-                existing["source"] = doc.source
-                existing["metadata"] = dict(doc.metadata)
-                existing["embedding"] = vec
-                ids.append(existing["id"])
-            else:
-                doc_id = self._next_doc_id
-                self._next_doc_id += 1
-                self._docs.append(
-                    {
-                        "id": doc_id,
-                        "external_id": doc.external_id,
-                        "title": doc.title,
-                        "content": doc.content,
-                        "source": doc.source,
-                        "metadata": dict(doc.metadata),
-                        "embedding": vec,
-                        "created_at": now,
-                    }
-                )
-                ids.append(doc_id)
+        with self._lock:
+            for doc, emb in zip(docs, embeddings):
+                vec = np.asarray(emb, dtype=np.float32)
+                existing = None
+                if doc.external_id is not None:
+                    for row in self._docs:
+                        if row["external_id"] == doc.external_id:
+                            existing = row
+                            break
+                if existing is not None:
+                    existing["title"] = doc.title
+                    existing["content"] = doc.content
+                    existing["source"] = doc.source
+                    existing["metadata"] = dict(doc.metadata)
+                    existing["embedding"] = vec
+                    ids.append(existing["id"])
+                else:
+                    doc_id = self._next_doc_id
+                    self._next_doc_id += 1
+                    self._docs.append(
+                        {
+                            "id": doc_id,
+                            "external_id": doc.external_id,
+                            "title": doc.title,
+                            "content": doc.content,
+                            "source": doc.source,
+                            "metadata": dict(doc.metadata),
+                            "embedding": vec,
+                            "created_at": now,
+                        }
+                    )
+                    ids.append(doc_id)
         return ids
 
     def search(self, query_embedding: np.ndarray, top_k: int = 3) -> list[RetrievedDocument]:
         q = _vectors(np.asarray(query_embedding)[None, :], 1, self.dim)[0]
-        if not self._docs or top_k <= 0:
+        if top_k <= 0:
             return []
-        matrix = np.stack([row["embedding"] for row in self._docs], axis=0)
+        with self._lock:
+            if not self._docs:
+                return []
+            snapshot = list(self._docs)
+            matrix = np.stack([row["embedding"] for row in snapshot], axis=0)
         sims = matrix @ q
         order = np.argsort(-sims, kind="stable")[:top_k]
         results: list[RetrievedDocument] = []
         for idx in order:
-            row = self._docs[int(idx)]
+            row = snapshot[int(idx)]
             results.append(
                 RetrievedDocument(
                     id=row["id"],
@@ -176,7 +199,7 @@ class InMemoryVectorStore:
                     title=row["title"],
                     content=row["content"],
                     source=row["source"],
-                    metadata=row["metadata"],
+                    metadata=dict(row["metadata"]),
                     similarity=float(np.clip(sims[int(idx)], 0.0, 1.0)),
                     embedding=row["embedding"],
                 )
@@ -184,7 +207,8 @@ class InMemoryVectorStore:
         return results
 
     def list_documents(self, limit: int = 100, offset: int = 0) -> list[StoredDocument]:
-        sliced = self._docs[offset : offset + limit]
+        with self._lock:
+            sliced = list(self._docs[offset : offset + limit])
         return [
             StoredDocument(
                 id=row["id"],
@@ -192,66 +216,80 @@ class InMemoryVectorStore:
                 title=row["title"],
                 content=row["content"],
                 source=row["source"],
-                metadata=row["metadata"],
+                metadata=dict(row["metadata"]),
                 created_at=row["created_at"],
             )
             for row in sliced
         ]
 
     def delete_document(self, doc_id: int) -> bool:
-        for idx, row in enumerate(self._docs):
-            if row["id"] == doc_id:
-                self._docs.pop(idx)
-                return True
-        return False
+        with self._lock:
+            for idx, row in enumerate(self._docs):
+                if row["id"] == doc_id:
+                    self._docs.pop(idx)
+                    return True
+            return False
 
     def save_answer_trace(self, request_id: str, metadata: dict, steps: list[dict]) -> None:
-        self._answers[request_id] = json.loads(json.dumps({**metadata, "steps": steps}))
+        payload = json.loads(json.dumps({**metadata, "steps": steps}))
+        with self._lock:
+            if request_id in self._answers:
+                del self._answers[request_id]
+            self._answers[request_id] = payload
+            while len(self._answers) > self._max_answers:
+                self._answers.pop(next(iter(self._answers)))
 
     def answer_trace(self, request_id: str) -> dict | None:
-        return self._answers.get(request_id)
+        with self._lock:
+            return self._answers.get(request_id)
 
     def recent_answers(self) -> list[dict]:
-        from itertools import islice
-
-        return list(islice(reversed(self._answers.values()), 20))
+        with self._lock:
+            return list(islice(reversed(self._answers.values()), 20))
 
     def log_decision(self, entry: DecisionLogEntry) -> int:
-        row_id = len(self._decisions) + 1
-        self._decisions.append(
-            {
-                "id": row_id,
-                "created_at": datetime.now(UTC).isoformat(),
-                "mode": entry.mode,
-                "query": entry.query,
-                "fact_a": entry.fact_a,
-                "fact_b": entry.fact_b,
-                "backend": entry.backend,
-                "calibration_mode": entry.calibration_mode,
-                "requested_calibration_mode": entry.requested_calibration_mode,
-                "raw_scores": entry.raw_scores,
-                "policy_scores": entry.policy_scores,
-                "action": entry.action,
-                "probabilities": entry.probabilities,
-                "model_id": entry.model_id,
-                "embed_ms": entry.embed_ms,
-                "retrieval_ms": entry.retrieval_ms,
-                "scoring_us": entry.scoring_us,
-                "inference_ms": entry.inference_ms,
-                "retrieved_doc_ids": entry.retrieved_doc_ids,
-            }
-        )
-        return row_id
+        with self._lock:
+            row_id = self._next_decision_id
+            self._next_decision_id += 1
+            self._decisions.append(
+                {
+                    "id": row_id,
+                    "created_at": datetime.now(UTC).isoformat(),
+                    "mode": entry.mode,
+                    "query": entry.query,
+                    "fact_a": entry.fact_a,
+                    "fact_b": entry.fact_b,
+                    "backend": entry.backend,
+                    "calibration_mode": entry.calibration_mode,
+                    "requested_calibration_mode": entry.requested_calibration_mode,
+                    "raw_scores": entry.raw_scores,
+                    "policy_scores": entry.policy_scores,
+                    "action": entry.action,
+                    "probabilities": entry.probabilities,
+                    "model_id": entry.model_id,
+                    "embed_ms": entry.embed_ms,
+                    "retrieval_ms": entry.retrieval_ms,
+                    "scoring_us": entry.scoring_us,
+                    "inference_ms": entry.inference_ms,
+                    "retrieved_doc_ids": entry.retrieved_doc_ids,
+                }
+            )
+            return row_id
 
     def recent_decisions(self, limit: int = 50) -> list[dict[str, Any]]:
-        return list(reversed(self._decisions[-limit:]))
+        if limit <= 0:
+            return []
+        with self._lock:
+            return list(islice(reversed(self._decisions), limit))
 
     def decision_summary(self) -> dict[str, Any]:
         counts = {"stop": 0, "retrieve": 0, "rerank": 0}
         by_backend: dict[str, list[float]] = {}
         inf_ms: list[float] = []
         ret_ms: list[float] = []
-        for row in self._decisions:
+        with self._lock:
+            rows = list(self._decisions)
+        for row in rows:
             if row["action"] in counts:
                 counts[row["action"]] += 1
             if row["scoring_us"] is not None:
@@ -261,7 +299,7 @@ class InMemoryVectorStore:
             if row["retrieval_ms"] is not None:
                 ret_ms.append(float(row["retrieval_ms"]))
         return {
-            "total_decisions": len(self._decisions),
+            "total_decisions": len(rows),
             "action_counts": counts,
             "avg_inference_ms": round(float(np.mean(inf_ms)), 3) if inf_ms else None,
             "avg_retrieval_ms": round(float(np.mean(ret_ms)), 3) if ret_ms else None,
@@ -271,15 +309,17 @@ class InMemoryVectorStore:
         }
 
     def save_experiment_run(self, run_key: str, kind: str, metrics: dict[str, Any]) -> None:
-        self._experiments[run_key] = {
-            "run_key": run_key,
-            "kind": kind,
-            "created_at": datetime.now(UTC).isoformat(),
-            "metrics": metrics,
-        }
+        with self._lock:
+            self._experiments[run_key] = {
+                "run_key": run_key,
+                "kind": kind,
+                "created_at": datetime.now(UTC).isoformat(),
+                "metrics": metrics,
+            }
 
     def list_experiment_runs(self) -> list[dict[str, Any]]:
-        return list(self._experiments.values())
+        with self._lock:
+            return list(self._experiments.values())
 
 
 class PostgresVectorStore:

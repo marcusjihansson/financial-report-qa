@@ -29,7 +29,10 @@
     missing_support: "The retrieved passages did not supply the required evidence.",
     unsupported_claim: "The verifier could not confirm the requested facts.",
     spend_cap: "The remaining demo budget cannot cover another model call.",
+    ledger_busy: "The spend ledger is busy. Try again shortly.",
     provider_timeout: "The model provider timed out.",
+    timeout: "The request exceeded its time limit.",
+    provider_overloaded: "Too many live provider requests are already in flight. Try again shortly.",
     provider_error: "The model provider could not complete this request.",
   };
 

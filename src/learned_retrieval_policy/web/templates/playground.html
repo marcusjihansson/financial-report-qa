@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Playground · Learned Retrieval Policy{% endblock %}
 {% block content %}
+{% if not policy_configured %}
+<div class="alert">
+  Running in finance-only mode without a synthetic decision policy checkpoint. Open
+  <a href="/finance">Report explorer</a>, or run
+  <code>learned-retrieval-policy train --output runs/example --epochs 1</code> and restart to enable the Playground.
+</div>
+{% endif %}
 <label for="policy-sel">Decision policy</label>
 <select id="policy-sel">
   {% for p in policies if p.status == "active" %}
@@ -16,7 +23,7 @@
 <section id="panel-answer" style="display:none">
   <form class="card" id="answer-form">
     <h2>Ask the corpus</h2>
-    <p class="muted">The selected policy can search again or rerank ten candidates. Only the final first passage may support an answer.</p>
+    <p class="muted">The selected policy can search again or rerank ten candidates. By default the generator answers from the final top three passages (rank-one mode is available via the API ablation option).</p>
     {% if not reasoning %}<p class="alert">DSPy is disabled. Enter two requirements to inspect the policy steps. Generation and reformulation require a configured provider.</p>{% endif %}
     <label for="answer-question">Question</label>
     <input id="answer-question" type="text" required maxlength="1000" value="{{ presets[0].query }}" />

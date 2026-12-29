@@ -11,6 +11,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 
 import numpy as np
 
@@ -68,7 +69,7 @@ def retrieve(data: Path, arm: str, queries: list[dict], cache: Path) -> dict[str
     return out
 
 
-def build(meter, cache: bool = False, *, trace: bool = False):
+def build(meter, cache: bool = False, *, trace: bool = False, timeout: float | None = 120.0):
     """DSPy module: plan and answer predictors are optimizable; the verifier is frozen."""
     import dspy
 
@@ -107,6 +108,7 @@ def build(meter, cache: bool = False, *, trace: bool = False):
             )
             session = Session(
                 provider,
+                deadline=monotonic() + timeout if timeout is not None else None,
                 remaining_calls=BUDGET["lm_calls"],
                 remaining_tokens=BUDGET["completion_tokens"],
             )

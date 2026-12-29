@@ -24,25 +24,17 @@ def configure():
     os.environ["FINANCE_LIVE"] = "1" if live else "0"
     os.environ.setdefault("EMBEDDING_BACKEND", "hash")
     os.environ.setdefault("FINANCE_SEARCH_DIR", "runs/finance-demo/serve")
-    os.environ.setdefault("POLICY_CHECKPOINT", "runs/example/policy.pt")
     return live
 
 
 def initialize():
-    from ..training import experiment
-
     root = Path(os.environ["FINANCE_SEARCH_DIR"])
-    checkpoint = Path(os.environ["POLICY_CHECKPOINT"])
     Path("runs").mkdir(exist_ok=True)
     with FileLock("runs/finance-setup.lock"):
         if not root.exists():
             if os.getenv("FINANCE_MODEL_SHA256"):
                 raise ValueError("Prepare the independent model snapshot first")
             search.prepare(root)
-        if not checkpoint.is_file():
-            if checkpoint.name != "policy.pt":
-                raise FileNotFoundError(checkpoint)
-            experiment(checkpoint.parent, seed=42, epochs=12)
 
 
 def main():

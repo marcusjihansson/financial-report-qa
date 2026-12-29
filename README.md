@@ -25,8 +25,9 @@ docker compose -f compose.finance.yaml up --build
 The first launch downloads the [pinned encoder](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka/tree/af929b1b78bfd9b998adb1f812cadc4bf36a8792)
 and TAT-QA, verifies them and builds the index. [First-run preparation](https://github.com/marcusjihansson/learned-retrieval-policy/releases/tag/v0.2.0)
 took about 23 minutes with two CPU threads on a Ryzen AI 9 365, excluding the build.
-Subsequent launches reuse the local volume. Open
-[Report explorer](http://127.0.0.1:8000/finance), click a citation to inspect
+Subsequent launches reuse the local volume. Want to inspect the UI in under a minute
+with no downloads? Start with the [offline walkthrough](#small-offline-walkthrough) below.
+Open [Report explorer](http://127.0.0.1:8000/finance), click a citation to inspect
 the cell, try **Missing year**, then switch to **Local search**.
 
 **Optional live answers:** put `OPENROUTER_API_KEY=your-key` in a private `.env`
@@ -60,13 +61,12 @@ or dataset, run these commands from the clone with [uv](https://docs.astral.sh/u
 
 ```sh
 uv sync --locked --python 3.11 --extra train --extra app
-.venv/bin/learned-retrieval-policy train --output runs/example --epochs 1
 FINANCE_SAMPLE=1 EMBEDDING_BACKEND=hash .venv/bin/learned-retrieval-policy serve
 ```
 
 Open [Report explorer](http://127.0.0.1:8000/finance). Select the **2017 citation** to highlight the $6,320 cell. Try **Look up** for a single figure and **Missing year** to see why the app declines a question about 2035.
 
-This walkthrough uses six fictional passages, hash embeddings and hand-selected row rules. It exercises local search, evidence checks and calculation without external calls after installation. The training command creates a small policy for the separate Playground. No GPU, private weights, database or API key is required.
+This walkthrough uses six fictional passages, hash embeddings and hand-selected row rules. It starts in finance-only mode with no synthetic policy training, GPU, weights, database or API key required. Train a separate policy checkpoint (`learned-retrieval-policy train --output runs/example --epochs 1`) only if you also want to use the Playground.
 
 For a policy comparison, run the [offline replay](REPRODUCING.md#phase-7-paired-answer-evaluation) and start the server with `REPLAY_TRACES=runs/fixture/traces.jsonl`. Open [Traces](http://127.0.0.1:8000/traces) to compare actions or [Reports](http://127.0.0.1:8000/reports) to inspect recorded study results.
 

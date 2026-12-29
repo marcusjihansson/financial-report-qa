@@ -22,7 +22,15 @@ from .retrieval import RetrievalPipeline, check_store
 
 CONTEXT_SIZE = 3
 # Limits that make further generation impossible or disallowed; everything else falls back.
-HARD_LIMITS = {"lm_call_budget", "token_budget", "timeout", "spend_cap", "cache_miss"}
+HARD_LIMITS = {
+    "lm_call_budget",
+    "token_budget",
+    "timeout",
+    "spend_cap",
+    "cache_miss",
+    "provider_overloaded",
+    "ledger_busy",
+}
 
 
 class Budget(BaseModel):
