@@ -16,7 +16,7 @@ tags:
 
 This English encoder ranks financial tables and paragraphs against a question.
 It produces 384-dimensional embeddings with trained prefixes at 256, 128 and
-64 dimensions. Use it for retrieval. The [companion application](https://github.com/marcusjihansson/learned-retrieval-policy)
+64 dimensions. Use it for retrieval. The [companion application](https://github.com/marcusjihansson/financial-report-qa)
 handles cited answers and arithmetic separately.
 
 ## Run on CPU
@@ -60,8 +60,8 @@ and kept each paragraph as a separate passage. Exact cosine ranking gave:
 | 64 | 22.8% | 45.4% |
 
 At full width the paired gain was 17.9 percentage points (95% bootstrap
-interval +15.8 to +19.9). See the [model study](https://github.com/marcusjihansson/learned-retrieval-policy/blob/v0.2.0/results/phase12b/README.md)
-and [training code](https://github.com/marcusjihansson/learned-retrieval-policy/blob/v0.2.0/src/learned_retrieval_policy/finance/finetune.py).
+interval +15.8 to +19.9). See the [model study](https://github.com/marcusjihansson/financial-report-qa/blob/v0.2.0/results/phase12b/README.md)
+and [training code](https://github.com/marcusjihansson/financial-report-qa/blob/v0.2.0/src/learned_retrieval_policy/finance/finetune.py).
 
 ## Limitations and attribution
 

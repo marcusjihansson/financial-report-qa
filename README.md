@@ -1,6 +1,6 @@
 # Financial report QA with traceable calculations
 
-[![CI](https://github.com/marcusjihansson/learned-retrieval-policy/actions/workflows/ci.yml/badge.svg)](https://github.com/marcusjihansson/learned-retrieval-policy/actions/workflows/ci.yml)
+[![CI](https://github.com/marcusjihansson/financial-report-qa/actions/workflows/ci.yml/badge.svg)](https://github.com/marcusjihansson/financial-report-qa/actions/workflows/ci.yml)
 
 Ask a question about a financial report, inspect the table cells behind the answer, and check the arithmetic. If the evidence is missing, the application explains why it withheld the answer.
 
@@ -17,13 +17,13 @@ Search and guided calculations require no account. To ask your own questions
 with generated answers, the only credential you need is an OpenRouter key.
 
 ```sh
-git clone https://github.com/marcusjihansson/learned-retrieval-policy.git
-cd learned-retrieval-policy
+git clone https://github.com/marcusjihansson/financial-report-qa.git
+cd financial-report-qa
 docker compose -f compose.finance.yaml up --build
 ```
 
 The first launch downloads the [pinned encoder](https://huggingface.co/marcusfridjohansson/bge-small-finance-matryoshka/tree/af929b1b78bfd9b998adb1f812cadc4bf36a8792)
-and TAT-QA, verifies them and builds the index. [First-run preparation](https://github.com/marcusjihansson/learned-retrieval-policy/releases/tag/v0.2.0)
+and TAT-QA, verifies them and builds the index. [First-run preparation](https://github.com/marcusjihansson/financial-report-qa/releases/tag/v0.2.0)
 took about 23 minutes with two CPU threads on a Ryzen AI 9 365, excluding the build.
 Subsequent launches reuse the local volume. Want to inspect the UI in under a minute
 with no downloads? Start with the [offline walkthrough](#small-offline-walkthrough) below.
