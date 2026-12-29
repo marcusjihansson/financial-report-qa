@@ -101,7 +101,7 @@ The [full snapshot](REPRODUCING.md#finance-search) is built locally from the pub
 | [HotpotQA instructions](results/phase10/README.md) · 300 questions | Baseline → GEPA | F1 **44.4% → 49.0%** |
 | [HotpotQA decisions](results/phase7b/test-top_k/report.md) · 300 questions | Single search → adaptive strategies | F1 **45.3% → 39.9–40.7%** |
 
-**Main limitation:** a citation can match the wrong report. In the tuned finance evaluation, 41.3% of answered runs used another context. The same program reached 74.1% F1 when given the intended context. Search speed excludes encoding and generation; the accelerated path has a retrieval-quality evaluation and three demo checks, with no measured end-to-end F1.
+**Main limitation:** a citation can match the wrong report. In the tuned finance evaluation, 41.3% of answered runs used another context. The same program reached 74.1% F1 when given the intended context. Search speed excludes encoding and generation; the accelerated path has a retrieval-quality evaluation and three demo checks, with no measured end-to-end F1. See the [cross-study analysis and limits](results/README.md) (`python3 scripts/analyze_results.py`).
 
 ## Engineering case studies
 
